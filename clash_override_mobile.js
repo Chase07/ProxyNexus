@@ -25,12 +25,12 @@
  *
  * Google（含 Gemini / Antigravity）与 YouTube：
  * YouTube 单独使用 YouTube_Auto（youtube.mrs + 静态核心视频域名），避免视频流量占用 GCP 落地。
- * 未启用 GCP-落地 时，Google 与 Gemini 共用 Google_Auto；原配置自带“♻️ 自动选择”（PAOLUZ）时仅保留美国，
- * 否则（云）限定美国、日本、新加坡、台湾（各服务组均已排除纯 IPv6/V6 与无痕/宽频/边缘节点，同时放行 IPv6 双栈节点；防送中主力由 Google_GCP / GCP-落地 承担）。
- * 启用 GCP-落地（顶部填入 GCP_SS_SERVER 与 GCP_SS_PASSWORD）后，将注入 Shadowsocks-2022 节点 GCP-落地
- * （通过 dialer-proxy 经独立 GCP_前置 select 组中转），并创建各自独立的 fallback 自动容灾组
- * （Google_GCP / ChatGPT_GCP / Claude_GCP / Muse_GCP）：正常时优先走 GCP-落地，
- * 当 GCP-落地 不可用时自动回退各自原服务自动组；其余 google.mrs 与 Meta 旗下大流量仍走机场。
+ * 未启用 GCP 出口（GCP-落地 / GCP-直连）时，Google 与 Gemini 共用 Google_Auto；原配置自带“♻️ 自动选择”（PAOLUZ）时仅保留美国，
+ * 否则（云）限定美国、日本、新加坡、台湾（各服务组均已排除纯 IPv6/V6 与无痕/宽频/边缘节点，同时放行 IPv6 双栈节点；防送中主力由 Google_GCP 承担）。
+ * 启用 GCP-落地（填入 GCP_SS_SERVER 与 GCP_SS_PASSWORD）时注入 Shadowsocks-2022 节点 GCP-落地（经 GCP_前置 / GCP_前置_自动 中转）；
+ * 启用 GCP-直连（填入 GCP_REALITY_UUID、GCP_REALITY_PUBLIC_KEY、GCP_REALITY_SHORT_ID，GCP_REALITY_SERVER 留空时默认复用 GCP_SS_SERVER）时注入 VLESS-Reality 节点 GCP-直连；
+ * 两者同时启用时额外生成 GCP_优选（url-test 对比直连与中转）和 GCP_出口（select 在 GCP_优选 / GCP-直连 / GCP-落地 间切换），
+ * 并由四个 fallback 自动容灾组（Google_GCP / ChatGPT_GCP / Claude_GCP / Muse_GCP）优先走 GCP_出口（单路启用时直指该路）、失效时回退各自原服务自动组；其余 google.mrs 与 Meta 旗下大流量仍走机场。
  *
  * X 与 Grok：
  * 共用 SpaceX_Auto，使用 X 网站测速并合并两类域名规则。
@@ -38,7 +38,7 @@
  * Meta 旗下产品与 Muse：
  * Meta AI、Facebook、Instagram、Threads、WhatsApp、Messenger、Oculus/Quest
  * 使用 MetaCubeX 对应远程域名集，并与 meta.ai 共用美国和新加坡节点组 Meta_Auto。
- * 启用 GCP-落地 时仅 muse.ai 切入 Muse_GCP（[GCP-落地, Meta_Auto]），其余 Meta 流量仍在机场。
+ * 启用 GCP 出口时仅 muse.ai 切入 Muse_GCP（[GCP_出口或单路GCP节点, Meta_Auto]），其余 Meta 流量仍在机场。
  *
  * GitHub：
  * 单独测速。
@@ -112,18 +112,35 @@ function main(config) {
   // 仅保留 IP-CIDR 规则通过 Tailscale 内网 IP（如 http://100.x.x.x:<端口>）直连。
   const TAILSCALE_USE_MAGIC_DNS = true;
 
-  // GCP Shadowsocks-2022 落地节点（默认留空模板；填入服务器 IP 与密码后自动启用）。
+  // GCP Shadowsocks-2022 落地节点（中转路线；默认留空模板，填入服务器 IP 与密码后自动启用）。
   // 公开仓库切勿写入真实服务器 IP 或密钥。
   const GCP_PROXY_NAME = "GCP-落地";
   const GCP_RELAY_GROUP_NAME = "GCP_前置";
+  const GCP_RELAY_AUTO_GROUP_NAME = "GCP_前置_自动";
   const GCP_FALLBACK_INTERVAL = 120;
   const GCP_SS_SERVER = "";
   const GCP_SS_PORT = 443;
   const GCP_SS_CIPHER = "2022-blake3-aes-128-gcm";
   const GCP_SS_PASSWORD = "";
-  // 留空时自动创建独立的 GCP_前置 select 组（含 ♻️ 自动选择 与机场节点）；
+  // 留空时自动创建独立的 GCP_前置 select 组（优先包含美/日自动组 GCP_前置_自动、♻️ 自动选择 与全部单节点）；
   // 也可改为已有代理组或节点名作为 dialer-proxy。
   const GCP_DIALER_PROXY = "";
+
+  // GCP VLESS-Reality 直连节点（默认留空模板；填入 UUID、PublicKey 与 ShortID 后自动启用）。
+  // GCP_REALITY_SERVER 留空时默认复用 GCP_SS_SERVER；若直连部署在独立机器，可单独填写 IP。
+  // 公开仓库切勿写入真实服务器 IP、UUID、PublicKey 或 ShortID。
+  const GCP_DIRECT_PROXY_NAME = "GCP-直连";
+  const GCP_EXIT_GROUP_NAME = "GCP_出口";
+  const GCP_BEST_GROUP_NAME = "GCP_优选";
+  const GCP_BEST_TOLERANCE = 50;
+  const GCP_REALITY_SERVER = "";
+  const GCP_REALITY_PORT = 8443;
+  const GCP_REALITY_UUID = "";
+  const GCP_REALITY_PUBLIC_KEY = "";
+  const GCP_REALITY_SHORT_ID = "";
+  const GCP_REALITY_SERVERNAME = "dl.google.com";
+  const GCP_REALITY_FLOW = "xtls-rprx-vision";
+  const GCP_REALITY_FINGERPRINT = "chrome";
 
   // ==========================================================
   // 第二层：筛选正则表达式
@@ -260,7 +277,7 @@ function main(config) {
 
   // 4.1 读取全部正常静态节点，并统一“♻️ 自动选择”的候选节点筛选规则
   //
-  // allNames 保留所有非信息类静态节点（仅排除机场信息、官网入口、内置 Tailscale 与 GCP-落地）。
+  // allNames 保留所有非信息类静态节点（仅排除机场信息、官网入口、内置 Tailscale、GCP-落地 与 GCP-直连）。
   // isNormalAutoCandidateName / normalAutoNames 统一用于：
   // - 缺少“♻️ 自动选择”的订阅（如云）新建普通自动组
   // - 已自带“♻️ 自动选择”的订阅（如 PAOLUZ）过滤其静态候选节点
@@ -300,6 +317,7 @@ function main(config) {
             node.type !== "tailscale" &&
             node.name !== TAILSCALE_PROXY_NAME &&
             node.name !== GCP_PROXY_NAME &&
+            node.name !== GCP_DIRECT_PROXY_NAME &&
             !INFO.test(node.name)
         )
         .map((node) => node.name)
@@ -312,6 +330,7 @@ function main(config) {
       name !== TAILSCALE_PROXY_NAME &&
       !tailscaleNodeNames.has(name) &&
       name !== GCP_PROXY_NAME &&
+      name !== GCP_DIRECT_PROXY_NAME &&
       !INFO.test(name) &&
       !isIpv6OnlyNode(name) &&
       !SPECIAL_TAG_NODE.test(name) &&
@@ -395,7 +414,7 @@ function main(config) {
    * 不会自动放宽筛选条件。
    */
 
-  function makeTestGroup(name, url, names, expectedStatus, interval) {
+  function makeTestGroup(name, url, names, expectedStatus, interval, tolerance = TEST_TOLERANCE) {
     if (names.length === 0) {
       return {
         name,
@@ -415,7 +434,7 @@ function main(config) {
 
       interval,
 
-      tolerance: TEST_TOLERANCE,
+      tolerance,
 
       timeout: TEST_TIMEOUT,
 
@@ -449,7 +468,40 @@ function main(config) {
   const gcpPort =
     Number.isInteger(gcpPortNum) && gcpPortNum > 0 && gcpPortNum <= 65535 ? gcpPortNum : 443;
   const gcpCustomDialer = typeof GCP_DIALER_PROXY === "string" ? GCP_DIALER_PROXY.trim() : "";
-  const hasGcpExit = gcpServer !== "" && gcpPassword !== "";
+  const hasGcpRelay = gcpServer !== "" && gcpPassword !== "";
+
+  const gcpRealityExplicitServer =
+    typeof GCP_REALITY_SERVER === "string" ? GCP_REALITY_SERVER.trim() : "";
+  const gcpRealityServer = gcpRealityExplicitServer !== "" ? gcpRealityExplicitServer : gcpServer;
+  const gcpRealityPortNum = Number(GCP_REALITY_PORT);
+  const gcpRealityPort =
+    Number.isInteger(gcpRealityPortNum) && gcpRealityPortNum > 0 && gcpRealityPortNum <= 65535
+      ? gcpRealityPortNum
+      : 8443;
+  const gcpRealityUuid = typeof GCP_REALITY_UUID === "string" ? GCP_REALITY_UUID.trim() : "";
+  const gcpRealityPublicKey =
+    typeof GCP_REALITY_PUBLIC_KEY === "string" ? GCP_REALITY_PUBLIC_KEY.trim() : "";
+  const gcpRealityShortId =
+    typeof GCP_REALITY_SHORT_ID === "string" ? GCP_REALITY_SHORT_ID.trim() : "";
+  const gcpRealityServername =
+    typeof GCP_REALITY_SERVERNAME === "string" && GCP_REALITY_SERVERNAME.trim() !== ""
+      ? GCP_REALITY_SERVERNAME.trim()
+      : "dl.google.com";
+  const gcpRealityFlow =
+    typeof GCP_REALITY_FLOW === "string" && GCP_REALITY_FLOW.trim() !== ""
+      ? GCP_REALITY_FLOW.trim()
+      : "xtls-rprx-vision";
+  const gcpRealityFingerprint =
+    typeof GCP_REALITY_FINGERPRINT === "string" && GCP_REALITY_FINGERPRINT.trim() !== ""
+      ? GCP_REALITY_FINGERPRINT.trim()
+      : "chrome";
+  const hasGcpDirect =
+    gcpRealityServer !== "" &&
+    gcpRealityUuid !== "" &&
+    gcpRealityPublicKey !== "" &&
+    gcpRealityShortId !== "";
+
+  const hasGcpExit = hasGcpRelay || hasGcpDirect;
 
   // 每项把策略组、测速目标、候选节点、规则集和静态兜底放在一起，
   // 避免新增服务时只加了分组或分流规则中的一部分。
@@ -534,6 +586,7 @@ function main(config) {
         "DOMAIN-SUFFIX,aicode.googleapis.com",
         "DOMAIN-SUFFIX,businessaicode.googleapis.com",
         "DOMAIN-SUFFIX,cloudaicompanion.googleapis.com",
+        "DOMAIN-SUFFIX,jetski-webchannel.googleapis.com",
         "DOMAIN,oauth2.googleapis.com",
         "DOMAIN,www.google.com",
         "DOMAIN,google.com",
@@ -670,7 +723,10 @@ function main(config) {
     ...dedicatedGroups.map((group) => group.name),
     ...serviceDefinitions.map((service) => service.gcpGroup).filter(Boolean),
     ...retiredGroupNames,
-    GCP_RELAY_GROUP_NAME
+    GCP_EXIT_GROUP_NAME,
+    GCP_BEST_GROUP_NAME,
+    GCP_RELAY_GROUP_NAME,
+    GCP_RELAY_AUTO_GROUP_NAME
   ]);
 
   const keptGroups = oldGroups.filter((group) => group && !dedicatedNames.has(group.name));
@@ -781,7 +837,7 @@ function main(config) {
   //
   // 最终顺序：
   //
-  // ① 启用 GCP-落地 时的按服务 fallback 容灾组与 GCP_前置 组
+  // ① 启用 GCP 出口时的 GCP_出口 / GCP_优选、按服务 fallback 容灾组与 GCP_前置 / GCP_前置_自动 组
   // ② 各服务专用组
   // ③ 原机场的所有其他代理组
   // ④ 仅在缺失时新增的普通自动组
@@ -834,23 +890,74 @@ function main(config) {
 
   const gcpGroups = [];
   if (hasGcpExit) {
-    const gcpDialerProxy = gcpCustomDialer !== "" ? gcpCustomDialer : GCP_RELAY_GROUP_NAME;
-    const hasGcpProxy = rawNodes.some((node) => node && node.name === GCP_PROXY_NAME);
+    const existingProxyNames = new Set(
+      rawNodes
+        .filter((node) => node && typeof node.name === "string")
+        .map((node) => node.name)
+    );
+    const addedGcpProxies = [];
 
-    if (!hasGcpProxy) {
-      config.proxies = [
-        ...rawNodes,
-        {
-          name: GCP_PROXY_NAME,
-          type: "ss",
-          server: gcpServer,
-          port: gcpPort,
-          cipher: gcpCipher,
-          password: gcpPassword,
-          udp: true,
-          "dialer-proxy": gcpDialerProxy
+    if (hasGcpDirect && !existingProxyNames.has(GCP_DIRECT_PROXY_NAME)) {
+      addedGcpProxies.push({
+        name: GCP_DIRECT_PROXY_NAME,
+        type: "vless",
+        server: gcpRealityServer,
+        port: gcpRealityPort,
+        uuid: gcpRealityUuid,
+        flow: gcpRealityFlow,
+        network: "tcp",
+        tls: true,
+        udp: true,
+        servername: gcpRealityServername,
+        "client-fingerprint": gcpRealityFingerprint,
+        "reality-opts": {
+          "public-key": gcpRealityPublicKey,
+          "short-id": gcpRealityShortId
         }
-      ];
+      });
+    }
+
+    if (hasGcpRelay && !existingProxyNames.has(GCP_PROXY_NAME)) {
+      const gcpDialerProxy = gcpCustomDialer !== "" ? gcpCustomDialer : GCP_RELAY_GROUP_NAME;
+      addedGcpProxies.push({
+        name: GCP_PROXY_NAME,
+        type: "ss",
+        server: gcpServer,
+        port: gcpPort,
+        cipher: gcpCipher,
+        password: gcpPassword,
+        udp: true,
+        "dialer-proxy": gcpDialerProxy
+      });
+    }
+
+    if (addedGcpProxies.length > 0) {
+      config.proxies = [...rawNodes, ...addedGcpProxies];
+    }
+
+    const availableGcpExits = [
+      ...(hasGcpDirect ? [GCP_DIRECT_PROXY_NAME] : []),
+      ...(hasGcpRelay ? [GCP_PROXY_NAME] : [])
+    ];
+    let gcpPrimaryTarget = availableGcpExits[0];
+
+    if (availableGcpExits.length > 1) {
+      gcpPrimaryTarget = GCP_EXIT_GROUP_NAME;
+      gcpGroups.push({
+        name: GCP_EXIT_GROUP_NAME,
+        type: "select",
+        proxies: [GCP_BEST_GROUP_NAME, ...availableGcpExits]
+      });
+      gcpGroups.push(
+        makeTestGroup(
+          GCP_BEST_GROUP_NAME,
+          "https://www.gstatic.com/generate_204",
+          availableGcpExits,
+          "204",
+          GCP_FALLBACK_INTERVAL,
+          GCP_BEST_TOLERANCE
+        )
+      );
     }
 
     serviceDefinitions
@@ -860,27 +967,49 @@ function main(config) {
           makeFallbackGroup(
             service.gcpGroup,
             service.gcpUrl || service.url,
-            [GCP_PROXY_NAME, service.name],
+            [gcpPrimaryTarget, service.name],
             service.expectedStatus,
             GCP_FALLBACK_INTERVAL
           )
         );
       });
 
-    if (gcpCustomDialer === "") {
+    if (hasGcpRelay && gcpCustomDialer === "") {
       const relayNodeNames = normalAutoNames.length > 0 ? normalAutoNames : allNames;
+      const relayAutoNames = generalServiceNames.filter(
+        (name) => US.test(name) || JAPAN.test(name)
+      );
       const relayChoices = [
+        ...(relayAutoNames.length > 0 ? [GCP_RELAY_AUTO_GROUP_NAME] : []),
         ...(relayNodeNames.length === 0 && ruleProviderProxyGroup
           ? [ruleProviderProxyGroup.name]
           : []),
         AUTO_NAME,
-        ...relayNodeNames.filter((name) => name !== AUTO_NAME && name !== GCP_PROXY_NAME)
+        ...relayNodeNames.filter(
+          (name) =>
+            name !== AUTO_NAME &&
+            name !== GCP_PROXY_NAME &&
+            name !== GCP_DIRECT_PROXY_NAME &&
+            name !== GCP_RELAY_AUTO_GROUP_NAME
+        )
       ];
       gcpGroups.push({
         name: GCP_RELAY_GROUP_NAME,
         type: "select",
         proxies: [...new Set(relayChoices)]
       });
+
+      if (relayAutoNames.length > 0) {
+        gcpGroups.push(
+          makeTestGroup(
+            GCP_RELAY_AUTO_GROUP_NAME,
+            "https://www.gstatic.com/generate_204",
+            relayAutoNames,
+            "204",
+            SERVICE_TEST_INTERVAL
+          )
+        );
+      }
     }
   }
 
