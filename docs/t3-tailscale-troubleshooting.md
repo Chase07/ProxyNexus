@@ -32,7 +32,7 @@
 - 若返回 `HTTP 200` 且包含目标 `environmentId`，说明 Tailscale 隧道、端口监听与 `tailscale serve` 均正常。
 
 ### 3. 系统代理与环境变量绕过层（FlClash）
-即使 [`clash_override.js`](../clash_override.js) 中配置了 `tailscaleDirectRules`（`100.64.0.0/10`、`fd7a:115c:a1e0::/48`、`DOMAIN-SUFFIX,ts.net` 均 `DIRECT`），如果系统代理层没有绕过，流量仍会**先进入 `127.0.0.1:7890`**，再由 Mihomo 吐回直连。一旦遇到 FlClash 重载、切配置、代理连接超时或 DNS/Fake-IP 异常，长连接（尤其是 WebSocket）就会超时断连。
+即使 [`override_desktop.js`](../override_desktop.js) 中配置了 `tailscaleDirectRules`（`100.64.0.0/10`、`fd7a:115c:a1e0::/48`、`DOMAIN-SUFFIX,ts.net` 均 `DIRECT`），如果系统代理层没有绕过，流量仍会**先进入 `127.0.0.1:7890`**，再由 Mihomo 吐回直连。一旦遇到 FlClash 重载、切配置、代理连接超时或 DNS/Fake-IP 异常，长连接（尤其是 WebSocket）就会超时断连。
 
 **必须区分两套代理入口：**
 

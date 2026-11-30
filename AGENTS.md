@@ -3,7 +3,7 @@
 ## 项目说明
 
 - 项目用途：维护 Clash / Mihomo 配置覆写脚本，为常用服务生成测速组、静态分流规则和远程 rule-provider。
-- 主要入口：[`clash_override.js`](clash_override.js)，通过 `main(config)` 修改并返回配置。
+- 主要入口：[`override_desktop.js`](override_desktop.js) 与 [`override_mobile.js`](override_mobile.js)，通过 `main(config)` 修改并返回配置。
 - 项目说明和服务规则清单：[`README.md`](README.md)。具体服务、筛选条件或上游规则有变更时，检查并同步更新 README。
 
 ## 工作方式
@@ -26,7 +26,7 @@
 
 ## 验证与交付
 
-- 修改 JavaScript 后运行 `node --check clash_override.js` 检查语法。
+- 修改 JavaScript 后运行 `node --check override_desktop.js` 与 `node --check override_mobile.js` 检查语法。
 - 行为验证应使用不含真实凭据的合成配置检查生成的组、候选节点、规则顺序和 rule-provider；部署后还需在目标客户端检查 provider 状态、实际命中规则及连接出口。
 - 不声称语法检查等同于客户端或网络行为验证；未执行的验证应明确说明。
 - 交付前检查本次精确 diff 和 `git status`，列出改动文件及未验证边界。

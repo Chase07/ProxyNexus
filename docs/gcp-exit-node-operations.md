@@ -74,7 +74,7 @@ sudo systemctl restart shadowsocks-rust
 
 1. 先登录 `gcp-exit-node` 确认目标端口空闲，修改 `/etc/shadowsocks-rust/config.json` 中的 `"server_port"` 并重启 `shadowsocks-rust`。
 2. 在 Cloud Shell 更新 `allow-ss-exit` 防火墙规则，同时放行新端口的 `tcp` 和 `udp`。
-3. 在客户端脚本 [`clash_override.js`](../clash_override.js) 与 [`clash_override_mobile.js`](../clash_override_mobile.js) 中同步修改 `GCP_SS_PORT`，并在客户端重新加载脚本验证 `GCP-落地`。
+3. 在客户端脚本 [`override_desktop.js`](../override_desktop.js) 与 [`override_mobile.js`](../override_mobile.js) 中同步修改 `GCP_SS_PORT`，并在客户端重新加载脚本验证 `GCP-Relay`。
 
 ---
 
@@ -174,7 +174,7 @@ sudo sysctl -w net.ipv4.tcp_fastopen=1
 
 ## 五、直连入口部署：`sing-box`（VLESS + Vision + Reality，端口 `8443`）
 
-在保留 `shadowsocks-rust`（`443`，TCP + UDP，供机场中转 `GCP-落地` 使用）不动的前提下，可在同一台 `gcp-exit-node` 上并行部署 `sing-box` 提供本地直连入口（`8443`，TCP，VLESS + `xtls-rprx-vision` + Reality），互不抢占端口。
+在保留 `shadowsocks-rust`（`443`，TCP + UDP，供机场中转 `GCP-Relay` 使用）不动的前提下，可在同一台 `gcp-exit-node` 上并行部署 `sing-box` 提供本地直连入口（`8443`，TCP，VLESS + `xtls-rprx-vision` + Reality），互不抢占端口。
 
 > 内存与端口说明：
 > - `gcp-exit-node` 当前剩余可用内存约 `581Mi`，单用户 `sing-box` 纯转发占用通常在几十 MB 量级，可与 `shadowsocks-rust` 并存。
@@ -331,7 +331,7 @@ gcloud compute firewall-rules update allow-ss-exit --allow=tcp:443,udp:443
 
 ## 六、链路使用备忘
 
-- 两份覆写脚本中 `GCP-落地` 默认通过 `GCP_前置`（`dialer-proxy`）经机场节点中转至 GCP，避免裸 Shadowsocks-2022 长期直接过跨境链路触发端口限速或阻断；同时在实测中，国内直连 `us-west1` 可能出现偶发高延迟抖动，由低延迟亚洲节点中转通常更稳。
-- 切换不同机场订阅时若 `GCP-落地` 持续超时，优先排查两处：
+- 两份覆写脚本中 `GCP-Relay` 默认通过 `GCP_Relay`（`dialer-proxy`）经机场节点中转至 GCP，避免裸 Shadowsocks-2022 长期直接过跨境链路触发端口限速或阻断；同时在实测中，国内直连 `us-west1` 可能出现偶发高延迟抖动，由低延迟亚洲节点中转通常更稳。
+- 切换不同机场订阅时若 `GCP-Relay` 持续超时，优先排查两处：
   1. 目标机场节点是否限制了出站端口（切换至 `443` 后通常可通用）；
-  2. `GCP_前置` 默认指向 `♻️ 自动选择` 时，是否因刚切换订阅首节点尚未测完而暂时经过高延迟远距离节点。
+  2. `GCP_Relay` 默认优先走 `GCP_Relay_Auto`（筛选美/日节点）或 `♻️ 自动选择` 时，是否因刚切换订阅首节点尚未测完而暂时经过高延迟远距离节点。

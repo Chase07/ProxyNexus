@@ -24,13 +24,13 @@
  * 不验证登录态、API 可用性或账号地区资格。
  *
  * Google（含 Gemini / Antigravity）与 YouTube：
- * YouTube 单独使用 YouTube_Auto（youtube.mrs + 静态核心视频域名），避免视频流量占用 GCP 落地。
- * 未启用 GCP 出口（GCP-落地 / GCP-直连）时，Google 与 Gemini 共用 Google_Auto；原配置自带“♻️ 自动选择”（PAOLUZ）时仅保留美国，
+ * YouTube 单独使用 YouTube_Auto（youtube.mrs + 静态核心视频域名），避免视频流量占用 GCP 出口。
+ * 未启用 GCP 出口（GCP-Relay / GCP-Direct）时，Google 与 Gemini 共用 Google_Auto；原配置自带“♻️ 自动选择”（PAOLUZ）时仅保留美国，
  * 否则（云）限定美国、日本、新加坡、台湾（各服务组均已排除纯 IPv6/V6 与无痕/宽频/边缘节点，同时放行 IPv6 双栈节点；防送中主力由 Google_GCP 承担）。
- * 启用 GCP-落地（填入 GCP_SS_SERVER 与 GCP_SS_PASSWORD）时注入 Shadowsocks-2022 节点 GCP-落地（经 GCP_前置 / GCP_前置_自动 中转）；
- * 启用 GCP-直连（填入 GCP_REALITY_UUID、GCP_REALITY_PUBLIC_KEY、GCP_REALITY_SHORT_ID，GCP_REALITY_SERVER 留空时默认复用 GCP_SS_SERVER）时注入 VLESS-Reality 节点 GCP-直连；
- * 两者同时启用时额外生成 GCP_优选（url-test 对比直连与中转）和 GCP_出口（select 在 GCP_优选 / GCP-直连 / GCP-落地 间切换），
- * 并由四个 fallback 自动容灾组（Google_GCP / ChatGPT_GCP / Claude_GCP / Muse_GCP）优先走 GCP_出口（单路启用时直指该路）、失效时回退各自原服务自动组；其余 google.mrs 与 Meta 旗下大流量仍走机场。
+ * 启用 GCP-Relay（填入 GCP_SS_SERVER 与 GCP_SS_PASSWORD）时注入 Shadowsocks-2022 节点 GCP-Relay（经 GCP_Relay / GCP_Relay_Auto 中转）；
+ * 启用 GCP-Direct（填入 GCP_REALITY_UUID、GCP_REALITY_PUBLIC_KEY、GCP_REALITY_SHORT_ID，GCP_REALITY_SERVER 留空时默认复用 GCP_SS_SERVER）时注入 VLESS-Reality 节点 GCP-Direct；
+ * 两者同时启用时额外生成 GCP_Exit_Auto（url-test 对比直连与中转）和 GCP_Exit（select 在 GCP_Exit_Auto / GCP-Direct / GCP-Relay 间切换），
+ * 并由四个 fallback 自动容灾组（Google_GCP / ChatGPT_GCP / Claude_GCP / Muse_GCP）优先走 GCP_Exit（单路启用时直指该路）、失效时回退各自原服务自动组；其余 google.mrs 与 Meta 旗下大流量仍走机场。
  *
  * X 与 Grok：
  * 共用 SpaceX_Auto，使用 X 网站测速并合并两类域名规则。
@@ -38,20 +38,20 @@
  * Meta 旗下产品与 Muse：
  * Meta AI、Facebook、Instagram、Threads、WhatsApp、Messenger、Oculus/Quest
  * 使用 MetaCubeX 对应远程域名集，并与 meta.ai 共用美国和新加坡节点组 Meta_Auto。
- * 启用 GCP 出口时仅 muse.ai 切入 Muse_GCP（[GCP_出口或单路GCP节点, Meta_Auto]），其余 Meta 流量仍在机场。
+ * 启用 GCP 出口时仅 muse.ai 切入 Muse_GCP（[GCP_Exit 或单路 GCP 节点, Meta_Auto]），其余 Meta 流量仍在机场。
  *
  * GitHub：
  * 单独测速。
  * 允许香港，其他筛选条件不变。
  *
- *【与通用版 clash_override.js 的区别】
+ *【与桌面版 override_desktop.js 的区别】
  *
- * - 完整保留 clash_override.js 的全部服务分流、Google_Auto 地区策略、明文测速升级、
+ * - 完整保留 override_desktop.js 的全部服务分流、Google_Auto 地区策略、明文测速升级、
  *   rule-provider 代理选择与默认 sniffer 配置；
  * - 将桌面端 DIRECT + TUN 排除替换为 Mihomo 内置 type: tailscale 出站（节点名 Tailscale），
  *   并将 Tailscale 分流规则插在最前面，避免手机端同时开启官方 Tailscale App 造成 VPN 冲突；
  * - 省略默认 auth-key：默认将 TAILSCALE_AUTH_KEY 留空（仅非空时写入 auth-key），既可通过首次
- *   日志授权链接登录并持久化到本地 state-dir，也可临时填入一次性 auth-key 上线后再恢复留空；
+ *   日志授权链接登录并持久化到本地 state-dir，也可临时填入一次性 key 上线后再恢复留空；
  *   建议在 Tailscale 后台关闭该设备密钥过期；
  * - 公开脚本切勿写入任何真实密钥、Auth Key、服务器 IP、个人 Tailnet 后缀或内网 IP。
  *
@@ -59,7 +59,7 @@
  *
  * 适用于支持 Mihomo 内置 type: tailscale 出站的客户端（内核编译需带 with_gvisor 且未加
  * no_tailscale，例如 Android FlClash / Clash Mi 等；iOS Stash 等不支持该类型的客户端会报
- * unsupported proxy type: tailscale）。桌面端配合官方 Tailscale App 请使用 clash_override.js。
+ * unsupported proxy type: tailscale）。桌面端配合官方 Tailscale App 请使用 override_desktop.js。
  *
  * 只处理当前订阅 config.proxies 中的静态节点。
  * 不会把不同机场的节点合并成一个订阅。
@@ -112,26 +112,26 @@ function main(config) {
   // 仅保留 IP-CIDR 规则通过 Tailscale 内网 IP（如 http://100.x.x.x:<端口>）直连。
   const TAILSCALE_USE_MAGIC_DNS = true;
 
-  // GCP Shadowsocks-2022 落地节点（中转路线；默认留空模板，填入服务器 IP 与密码后自动启用）。
+  // GCP Shadowsocks-2022 中转节点（默认留空模板；填入服务器 IP 与密码后自动启用）。
   // 公开仓库切勿写入真实服务器 IP 或密钥。
-  const GCP_PROXY_NAME = "GCP-落地";
-  const GCP_RELAY_GROUP_NAME = "GCP_前置";
-  const GCP_RELAY_AUTO_GROUP_NAME = "GCP_前置_自动";
+  const GCP_PROXY_NAME = "GCP-Relay";
+  const GCP_RELAY_GROUP_NAME = "GCP_Relay";
+  const GCP_RELAY_AUTO_GROUP_NAME = "GCP_Relay_Auto";
   const GCP_FALLBACK_INTERVAL = 120;
   const GCP_SS_SERVER = "";
   const GCP_SS_PORT = 443;
   const GCP_SS_CIPHER = "2022-blake3-aes-128-gcm";
   const GCP_SS_PASSWORD = "";
-  // 留空时自动创建独立的 GCP_前置 select 组（优先包含美/日自动组 GCP_前置_自动、♻️ 自动选择 与全部单节点）；
+  // 留空时自动创建独立的 GCP_Relay select 组（优先包含美/日自动组 GCP_Relay_Auto、♻️ 自动选择 与全部单节点）；
   // 也可改为已有代理组或节点名作为 dialer-proxy。
   const GCP_DIALER_PROXY = "";
 
   // GCP VLESS-Reality 直连节点（默认留空模板；填入 UUID、PublicKey 与 ShortID 后自动启用）。
   // GCP_REALITY_SERVER 留空时默认复用 GCP_SS_SERVER；若直连部署在独立机器，可单独填写 IP。
   // 公开仓库切勿写入真实服务器 IP、UUID、PublicKey 或 ShortID。
-  const GCP_DIRECT_PROXY_NAME = "GCP-直连";
-  const GCP_EXIT_GROUP_NAME = "GCP_出口";
-  const GCP_BEST_GROUP_NAME = "GCP_优选";
+  const GCP_DIRECT_PROXY_NAME = "GCP-Direct";
+  const GCP_EXIT_GROUP_NAME = "GCP_Exit";
+  const GCP_BEST_GROUP_NAME = "GCP_Exit_Auto";
   const GCP_BEST_TOLERANCE = 50;
   const GCP_REALITY_SERVER = "";
   const GCP_REALITY_PORT = 8443;
@@ -198,7 +198,7 @@ function main(config) {
   // 2.5 地区、纯 IPv6 与特殊功能节点标签识别
   //
   // isIpv6OnlyNode 按名称标签将纯 IPv6 / V6 节点排除在“♻️ 自动选择”、
-  // GCP_前置 与所有服务专用组之外，同时放行明确标注“双栈 / dual-stack”的节点
+  // GCP_Relay 与所有服务专用组之外，同时放行明确标注“双栈 / dual-stack”的节点
   // （如“美国 C01 IPv6双栈 Gemini”“日本 C04 IPV6双栈本地路由”；不检测真实出口协议）。
   // SPECIAL_TAG_NODE 按名称排除“无痕”（DNS 广告拦截）、“宽频”（不保证 YouTube 地区）
   // 与“边缘”（低优先级边缘节点），仍保留在“🔰 手动选择”等原分组中备用；不排除“VIP6专属”。
@@ -277,11 +277,11 @@ function main(config) {
 
   // 4.1 读取全部正常静态节点，并统一“♻️ 自动选择”的候选节点筛选规则
   //
-  // allNames 保留所有非信息类静态节点（仅排除机场信息、官网入口、内置 Tailscale、GCP-落地 与 GCP-直连）。
+  // allNames 保留所有非信息类静态节点（仅排除机场信息、官网入口、内置 Tailscale、GCP-Relay 与 GCP-Direct）。
   // isNormalAutoCandidateName / normalAutoNames 统一用于：
   // - 缺少“♻️ 自动选择”的订阅（如云）新建普通自动组
   // - 已自带“♻️ 自动选择”的订阅（如 PAOLUZ）过滤其静态候选节点
-  // - GCP_前置 的默认单节点列表
+  // - GCP_Relay 的默认单节点列表
   // 筛选标准：
   // - 不限制地区（香港等地区均保留，VIP6专属等正常编号节点亦保留）
   // - 保留移动、电信、三网及复合优化节点
@@ -505,7 +505,7 @@ function main(config) {
 
   // 每项把策略组、测速目标、候选节点、规则集和静态兜底放在一起，
   // 避免新增服务时只加了分组或分流规则中的一部分。
-  // YouTube_Auto 置于 AI 与 Google 规则之前，防止视频流量落入 GCP 落地。
+  // YouTube_Auto 置于 AI 与 Google 规则之前，防止视频流量落入 GCP 出口。
 
   const serviceDefinitions = [
     {
@@ -716,7 +716,11 @@ function main(config) {
     "X_Auto",
     "Muse_Auto",
     "X_Grok_Auto",
-    "AI_GCP_Exit"
+    "AI_GCP_Exit",
+    "GCP_出口",
+    "GCP_优选",
+    "GCP_前置",
+    "GCP_前置_自动"
   ];
 
   const dedicatedNames = new Set([
@@ -837,7 +841,7 @@ function main(config) {
   //
   // 最终顺序：
   //
-  // ① 启用 GCP 出口时的 GCP_出口 / GCP_优选、按服务 fallback 容灾组与 GCP_前置 / GCP_前置_自动 组
+  // ① 启用 GCP 出口时的 GCP_Exit / GCP_Exit_Auto、按服务 fallback 容灾组与 GCP_Relay / GCP_Relay_Auto 组
   // ② 各服务专用组
   // ③ 原机场的所有其他代理组
   // ④ 仅在缺失时新增的普通自动组
