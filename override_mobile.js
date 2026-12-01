@@ -132,7 +132,7 @@ function main(config) {
   const GCP_DIRECT_PROXY_NAME = "GCP-Direct";
   const GCP_EXIT_GROUP_NAME = "GCP_Exit";
   const GCP_BEST_GROUP_NAME = "GCP_Exit_Auto";
-  const GCP_BEST_TOLERANCE = 50;
+  const GCP_BEST_TOLERANCE = 100;
   const GCP_REALITY_SERVER = "";
   const GCP_REALITY_PORT = 8443;
   const GCP_REALITY_UUID = "";
