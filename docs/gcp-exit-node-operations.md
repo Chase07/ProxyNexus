@@ -17,7 +17,7 @@
 | 机型 / 系统 | `e2-micro`（`969Mi` RAM / 无 Swap）/ Debian GNU/Linux（`6.1-cloud-amd64`，`x86_64`） | — |
 | 内核 TCP 调优 | `bbr` + `fq`（`2026-11-30` 已生效） | 已持久化于 `/etc/modules-load.d/proxynexus-bbr.conf` 与 `/etc/sysctl.d/99-z-proxynexus-tcp.conf` |
 | 中转代理服务 | `shadowsocks-rust.service` | 入口 `0.0.0.0:443`（TCP + UDP），`2022-blake3-aes-128-gcm`；`/usr/local/bin/ssserver`（`root` 运行） |
-| 中转配置文件 | `/etc/shadowsocks-rust/config.json` | 已确认 `"mode": "tcp_and_udp"`、`"fast_open": false`；变更前建议保留 `.bak` 备份 |
+| 中转配置文件 | `/etc/shadowsocks-rust/config.json` | 已启用 `"mode": "tcp_and_udp"`、`"fast_open": false`、`"no_delay": true`（`2026-12-01` 已生效并保留 `.bak`） |
 | 直连代理服务 | `sing-box.service`（`v1.14.6`，`2026-11-30` 已上线） | 入口 `0.0.0.0:8443`（TCP），VLESS + `xtls-rprx-vision` + Reality（SNI：`dl.google.com`）；`/usr/bin/sing-box`（`sing-box` 用户运行，内存约 `13.7M`） |
 | 直连配置文件 | `/etc/sing-box/config.json` | 权限 `root:sing-box` `640`；含私钥，切勿公开 |
 
@@ -82,10 +82,10 @@ sudo systemctl restart shadowsocks-rust
 
 针对 `e2-micro`（`969Mi` 内存、无 Swap）在 `us-west1-b`（`STANDARD` 网络层级）下承载两跳链式代理与 AI 间歇性长连接的场景，已将默认 `cubic` + `fq_codel` 调整为 **BBR + `fq`** 并关闭空闲慢启动、开启路径 MTU 探测。
 
-> 当前已应用状态（`2026-11-30` 在 `gcp-exit-node` 实机验证完成）：
+> 当前已应用状态（`2026-11-30` 内核调优、`2026-12-01` `shadowsocks-rust` `no_delay` 已在 `gcp-exit-node` 实机验证完成）：
 > - 已加载 `tcp_bbr` 模块（`lsmod | grep tcp_bbr` 显示已引用），并写入 `/etc/modules-load.d/proxynexus-bbr.conf` 持久化开机加载。
 > - 已写入 `/etc/sysctl.d/99-z-proxynexus-tcp.conf` 并通过 `sudo sysctl --system` 生效，实测 `sysctl` 返回 `bbr` / `fq` / `0` / `1` / `3`。
-> - 已只读核查 `/etc/shadowsocks-rust/config.json`，当前为 `"mode": "tcp_and_udp"`、`"fast_open": false`（未额外配置 `"no_delay"`），服务端配置暂保持未改。
+> - 已为 `/etc/shadowsocks-rust/config.json` 保留 `.bak` 备份并补充 `"no_delay": true`（`2026-12-01` 重启生效），当前实测为 `"mode": "tcp_and_udp"`、`"fast_open": false`、`"no_delay": true`，`0.0.0.0:443` TCP+UDP 监听正常（`"fast_open"` 因链式前置兼容性考量暂保持 `false`）。
 > - 注意：Debian 下 `sysctl` 位于 `/usr/sbin/sysctl`，普通用户直接运行需加 `sudo`；切勿套用大内存机型常见的 `64MB/128MB` `rmem`/`wmem` 调优模板，以免 `e2-micro` 内存吃紧。
 
 ### 1. 调优项对照表
@@ -148,13 +148,14 @@ lsmod | grep tcp_bbr
 sudo grep -E '"(no_delay|fast_open|mode)"' /etc/shadowsocks-rust/config.json
 ```
 
-若 `/etc/shadowsocks-rust/config.json` 中尚未设置 `"no_delay": true` 或 `"fast_open": true`，可先备份后补充：
+若需调整 `/etc/shadowsocks-rust/config.json` 性能选项（或回滚至 `.bak` 备份）：
 
 ```bash
+# 备份后修改并重启（"no_delay": true 已于 2026-12-01 应用；若需回滚可直接覆盖回 .bak）：
 sudo cp /etc/shadowsocks-rust/config.json /etc/shadowsocks-rust/config.json.bak
-# 按需编辑后校验并重启：
-# sudo systemctl restart shadowsocks-rust
-# sudo systemctl status shadowsocks-rust --no-pager
+# sudo mv /etc/shadowsocks-rust/config.json.bak /etc/shadowsocks-rust/config.json
+sudo systemctl restart shadowsocks-rust
+sudo systemctl status shadowsocks-rust --no-pager
 ```
 
 ### 5. 回滚方法
