@@ -10,15 +10,20 @@
 
 | 项目 | 当前值 | 说明 |
 | --- | --- | --- |
-| 实例名称 | `gcp-exit-node` | Compute Engine 虚拟机 |
+| 实例名称 | `gcp-exit-node` | Compute Engine 虚拟机（`RUNNING`，网络标签 `ss-exit`） |
 | 可用区（Zone） | `us-west1-b` | 登录 SSH 时需指定该 zone |
-| 网络层级（Network Tier） | `STANDARD` | 已确认走普通公网接入（匹配免费额度）；若需改走 Google 骨干网需切换 `PREMIUM` |
-| 静态公网 IP | `gcp-exit-node-ip`（`us-west1` / `STANDARD`） | 已由实例公网 IP 转为静态保留（`2026-11-30`）；删除实例时需同步释放以免产生闲置费用 |
-| 机型 / 系统 | `e2-micro`（`969Mi` RAM / 无 Swap）/ Debian GNU/Linux（`6.1-cloud-amd64`，`x86_64`） | — |
+| 机型 / CPU | `e2-micro`（`2 vCPU`，`Intel Xeon @ 2.20GHz`，`x86_64`） | 共享核架构 |
+| 内存 / Swap | `969Mi` RAM / `0B`（无 Swap） | 开启中转 + 直连双服务后可用内存约 `540Mi` |
+| 启动磁盘 | `gcp-exit-node`（`30 GB`、`pd-standard`、`boot` / `autoDelete: true`） | `/dev/sda1` 实测已用 `2.4G`（`9%`）、剩余 `26G`；无额外磁盘与快照（`0` snapshots） |
+| 调度策略 | `provisioningModel: STANDARD`、`preemptible: false` | `automaticRestart: true`、`onHostMaintenance: MIGRATE`（非抢占式） |
+| 网络接口与协议栈 | `ens4`（`GVNIC`），仅全局 IPv4（无全局 IPv6） | 本机及出站均无 IPv6 回退问题 |
+| 网络层级（Network Tier） | `STANDARD` | 走普通公网接入（匹配免费额度）；若需改走 Google 骨干网需切换 `PREMIUM` |
+| 静态公网 IP | `gcp-exit-node-ip`（`us-west1` / `STANDARD` / `EXTERNAL` / `IN_USE`） | 已由实例公网 IP 转为静态保留（`2026-11-30`）；删除实例时需同步释放以免产生闲置费用 |
+| 操作系统与内核 | `Debian GNU/Linux 12 (bookworm)` / `6.1.0-56-cloud-amd64`（`x86_64`） | — |
 | 内核 TCP 调优 | `bbr` + `fq`（`2026-11-30` 已生效） | 已持久化于 `/etc/modules-load.d/proxynexus-bbr.conf` 与 `/etc/sysctl.d/99-z-proxynexus-tcp.conf` |
-| 中转代理服务 | `shadowsocks-rust.service` | 入口 `0.0.0.0:443`（TCP + UDP），`2022-blake3-aes-128-gcm`；`/usr/local/bin/ssserver`（`root` 运行） |
+| 中转代理服务 | `shadowsocks-rust.service`（`shadowsocks 1.25.0`，`enabled`） | 入口 `0.0.0.0:443`（TCP + UDP），`2022-blake3-aes-128-gcm`；`/usr/local/bin/ssserver`（`root` 运行，内存约 `2.0M`） |
 | 中转配置文件 | `/etc/shadowsocks-rust/config.json` | 已启用 `"mode": "tcp_and_udp"`、`"fast_open": false`、`"no_delay": true`（`2026-12-01` 已生效并保留 `.bak`） |
-| 直连代理服务 | `sing-box.service`（`v1.14.6`，`2026-11-30` 已上线） | 入口 `0.0.0.0:8443`（TCP），VLESS + `xtls-rprx-vision` + Reality（SNI：`dl.google.com`）；`/usr/bin/sing-box`（`sing-box` 用户运行，内存约 `13.7M`） |
+| 直连代理服务 | `sing-box.service`（`v1.14.6`，`enabled`，`2026-11-30` 已上线） | 入口 `0.0.0.0:8443`（TCP），VLESS + `xtls-rprx-vision` + Reality（SNI：`dl.google.com`）；`/usr/bin/sing-box`（`sing-box` 用户运行，内存约 `13.7M`） |
 | 直连配置文件 | `/etc/sing-box/config.json` | 权限 `root:sing-box` `640`；含私钥，切勿公开 |
 
 ---
