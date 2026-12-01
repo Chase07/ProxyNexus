@@ -21,7 +21,7 @@ ProxyNexus 公开仓库中的 [`override_desktop.js`](../override_desktop.js) �
 
 ## 二、请求处理与合并机制
 
-1. **访问路由**：设备通过 `http://<Tailscale_IP或127.0.0.1>:18080/s/<AUTH_TOKEN>/<override_desktop.js|override_mobile.js>` 发起 `GET` 请求；服务使用恒定时间比对校验 `AUTH_TOKEN`。（为兼容平滑迁移，旧路径 `clash_override.js` / `clash_override_mobile.js` 暂保留别名分别映射至 `override_desktop.js` / `override_mobile.js`。）
+1. **访问路由**：设备通过 `http://<Tailscale_IP或127.0.0.1>:18080/s/<AUTH_TOKEN>/<override_desktop.js|override_mobile.js>` 发起 `GET` 请求；服务使用恒定时间比对校验 `AUTH_TOKEN`。
 2. **模板同步**：鉴权通过后，服务会先执行 `git -C <repoDir> pull --ff-only origin main`（默认 `5000ms` 超时、`10000ms` 冷却时间）；若拉取失败（例如离线或工作区与远端有分歧），会记录告警并**回退读取本地仓库副本**。
 3. **白名单变量注入**：仅允许 `SCRIPT_ALLOWED_KEYS` 中声明的键名覆盖模板顶部的 `const <KEY> = ...;` 声明（逐行精确匹配 1 次，缺失或重复匹配会报错返回 `500`）。
 4. **语法校验与响应**：注入后使用 `vm.Script` 做语法校验，通过后以 `Cache-Control: no-store` 返回最终脚本。
