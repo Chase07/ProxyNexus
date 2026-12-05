@@ -111,3 +111,80 @@ Windows 默认日志位于 `%USERPROFILE%\.t3\userdata\logs\server.trace.ndjson`
   $wp = [System.Net.WebRequest]::GetSystemWebProxy()
   $wp.IsBypassed([Uri]'https://<设备名>.<tailnet>.ts.net/')
   ```
+
+---
+
+## 四、Tailscale 无法 P2P 直连（被迫走 DERP 中继）与公网 IPv6 排查
+
+当某端处于多层 NAT（如二级路由 + 运营商 CGNAT）之后、原本依赖公网 IPv6 打洞直连，却突然退化为 `relay "hkg"` / `"sfo"` 等 DERP 中继（延迟升高至 100ms+）时，按以下步骤区分**本机系统/代理屏蔽**与**上游路由器未下发 IPv6**。
+
+### 1. 核对两端 `Endpoints` 与 `netcheck` 状态
+```bash
+tailscale status --json
+tailscale netcheck
+tailscale debug netmap
+```
+- 重点查看 `Self` 与目标节点（以及同网段其他在线设备）的 `Endpoints` / `Addrs`：
+  - 若同网段多台设备均**没有任何公网 IPv6 Endpoint**，只上报内网 IPv4（`:41641`）和多个变化的公网 CGNAT 端口，优先怀疑**上游路由未下发 IPv6**，而非单台主机故障。
+  - 关注 `tailscale netcheck` 中的 `IPv6` 行：
+    - 显示 `IPv6: no, but OS has support`：说明系统协议栈本身支持 IPv6，只是当前未拿到可用公网 IPv6 路由；
+    - 显示 `IPv6: yes, [2xxx:...]:<端口>`：说明已恢复全局 IPv6 UDP 探测。
+
+### 2. 检查本机网卡、RA 路由通告与原生 IPv6 连通性（macOS）
+```bash
+# 1) 检查物理网卡（如 en0 有线、en1 Wi-Fi）是否仅有 fe80:: 链路本地地址
+ifconfig en0
+ifconfig en1
+networksetup -listallnetworkservices
+networksetup -getinfo Ethernet
+networksetup -getinfo Wi-Fi
+
+# 2) 检查是否收到上游路由器 RA（路由通告）或 DHCPv6，以及默认 IPv6 路由
+ipconfig getv6packet en0
+ipconfig getra en0
+ndp -p
+ndp -r
+route -n get -inet6 default
+
+# 3) 绕过系统代理直接测试公网 IPv6 连通性（注意 macOS ping6 不支持毫秒级 -W 参数）
+ping6 -c 2 2400:3200::1
+curl -6 -v --noproxy '*' https://api64.ipify.org
+```
+- **判别依据**：
+  - 若 `networksetup -getinfo` 为 `IPv6: Automatic`、`sysctl net.inet6.ip6.accept_rtadv` 为 `1`，但 `ndp -p` / `ndp -r` 显示 `No advertising router`、`ipconfig getra` 返回 `not found`、`route -n get -inet6 default` 报 `not in table`，且 `ping6` / `curl -6 --noproxy '*'` 立即报错 `No route to host`，则说明**直连路由器未向内网下发 IPv6 RA/DHCPv6**。
+
+### 3. 排除 Clash / FlClash 代理与系统防火墙干扰
+```bash
+# 检查系统代理与 IPv4/IPv6 路由表是否被 TUN 接管
+scutil --proxy
+netstat -rn -f inet
+netstat -rn -f inet6
+
+# 检查 macOS 应用防火墙及 Tailscale 扩展放行状态
+/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate
+/usr/libexec/ApplicationFirewall/socketfilterfw --listapps
+```
+- **判别依据**：
+  - macOS 系统内建组件也会创建多个仅带 `fe80::` 地址的 `utun` 接口；只要路由表中没有接管全局默认路由或 `198.18.0.0/15` 的代理 TUN 路由，仅开启 FlClash 系统代理（如 `127.0.0.1:7890`）不会阻止物理网卡获取公网 IPv6。
+  - 若使用 TUN 模式，需确保 [`override_desktop.js`](../override_desktop.js) 中的 `tun.route-exclude-address` 已保留 `100.64.0.0/10` 与 `fd7a:115c:a1e0::/48`，且客户端界面侧未覆盖该排除列表。
+  - 确认防火墙允许列表中包含 `io.tailscale.ipn.macsys.network-extension`（`Allow incoming connections`）。
+
+### 4. 分析多层 NAT 拓扑与同网段双网卡端口竞争
+```bash
+route -n get default
+traceroute -n -m 8 -w 2 223.5.5.5
+```
+- **多层私网 NAT 识别**：若 `traceroute` 前几跳连续出现多个私网地址（如 `192.168.1.1` → `192.168.x.1` → `172.16.x.x` → 运营商公网 CGNAT），且 Tailscale 上报中出现上游路由 WAN 口地址与多个漂移映射端口，说明处于多级 NAT 之下；中间任意一层关闭 IPv6 或未开启前缀下发（PD）/ 穿透，都会导致最底层内网全员失去 IPv6。
+- **同网段双网卡并发问题**：若同一台主机同时启用有线（`en0`）和 Wi-Fi（`en1`）接入同一局域网，会向 Tailscale 上报两个同网段 IP 的 `:41641` Endpoint，并与局域网内其他 Tailscale 设备竞争 `41641` 映射端口；同时可顺查 `ifconfig en0` 的 `media` 协商速率，排查网线/端口意外降速至 `100baseTX` 的情况。
+
+### 5. 恢复方案与闭环验证
+1. **恢复路由器 IPv6 下发**：
+   - 在光猫/主路由确认已获取运营商公网 IPv6 及前缀（优先光猫桥接 + 主路由拨号并启用 SLAAC / DHCPv6-PD）；
+   - 二级路由器优先改为 **AP（桥接）模式**以减少一层 NAT 并直接透传 IPv6；若必须保留二级路由模式，开启 **IPv6 Passthrough / Relay（中继）** 或分配下级前缀，并注意放行必要的 IPv6 入站/回包流量。
+2. **精简本机网卡接入**：固定有线接入时建议关闭同网段 Wi-Fi，避免双网卡重复上报 Endpoint 与端口争抢。
+3. **验证闭环**：
+   - `ifconfig en0` 出现非 `fe80::` 的公网 IPv6 地址；
+   - `ping6 -c 2 2400:3200::1` 延迟正常、无丢包；
+   - `tailscale netcheck` 显示 `IPv6: yes`；
+   - `tailscale debug netmap` 中本机及同网段设备均已上报公网 IPv6 `:41641` Endpoint；
+   - 跨网对端运行 `tailscale ping --c 2 <peer>` 确认返回对方公网 `[240x:...]:41641` 直连低延迟，不再走 DERP 中继。
