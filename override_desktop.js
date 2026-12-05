@@ -49,6 +49,11 @@
  * 单独测速。
  * 允许香港，其他筛选条件不变。
  *
+ * 富途牛牛与老虎证券（Brokers）：
+ * 创建 Brokers（select）总控组以及按地区拆分的 Brokers_HK / Brokers_SG（url-test），
+ * 默认优先走 Brokers_HK（固定香港低延迟出口），支持在面板一键切至 Brokers_SG 或新/港单节点；
+ * 避免跨区频繁跳 IP 触发风控，并使两家券商流量在机场直连规则之前走境外代理。
+ *
  *【兼容范围】
  *
  * Clash for macOS（Hako 客户端）：macOS
@@ -355,6 +360,10 @@ function main(config) {
   // Meta AI / Muse 只保留美国和新加坡节点。
   const metaNames = aiNames.filter((name) => US.test(name) || SINGAPORE.test(name));
 
+  // 富途牛牛 / 老虎证券按香港与新加坡分拆候选节点，避免自动测速跨地区横跳。
+  const brokerHkNames = generalServiceNames.filter((name) => HK.test(name));
+  const brokerSgNames = generalServiceNames.filter((name) => SINGAPORE.test(name));
+
   // Google 组已通过 aiNames 排除纯 IPv6 / V6（放行 IPv6 双栈）、无痕/宽频/边缘与香港节点。
   // 这里只能识别节点名称标签，无法判断未标注节点的真实出口协议。
   // 原配置自带“♻️ 自动选择”（PAOLUZ）时仅保留美国，否则（云）保留美国、日本、新加坡、台湾。
@@ -653,18 +662,85 @@ function main(config) {
       interval: SERVICE_TEST_INTERVAL,
       rules: ["DOMAIN-SUFFIX,github.com", "DOMAIN-SUFFIX,githubusercontent.com"],
       ruleSets: [{ name: "proxynexus_github", file: "github.mrs" }]
+    },
+
+    {
+      name: "Brokers",
+      type: "select",
+      url: "https://www.futuhk.com/",
+      expectedStatus: SERVICE_STATUS,
+      interval: SERVICE_TEST_INTERVAL,
+      subGroups: [
+        { name: "Brokers_HK", candidates: brokerHkNames },
+        { name: "Brokers_SG", candidates: brokerSgNames }
+      ],
+      rules: [
+        "DOMAIN-SUFFIX,futunn.com",
+        "DOMAIN-SUFFIX,futu5.com",
+        "DOMAIN-SUFFIX,futuhk.com",
+        "DOMAIN-SUFFIX,futusg.com",
+        "DOMAIN-SUFFIX,futu.cn",
+        "DOMAIN-SUFFIX,futuholdings.com",
+        "DOMAIN-SUFFIX,futustatic.com",
+        "DOMAIN-SUFFIX,fututrade.com",
+        "DOMAIN-SUFFIX,futuapp.com",
+        "DOMAIN-SUFFIX,moomoo.com",
+        "DOMAIN-SUFFIX,itiger.com",
+        "DOMAIN-SUFFIX,itigerup.com",
+        "DOMAIN-SUFFIX,laohu8.com",
+        "DOMAIN-SUFFIX,tigerbrokers.com",
+        "DOMAIN-SUFFIX,tigerbrokers.com.sg",
+        "DOMAIN-SUFFIX,tigerbrokers.com.hk",
+        "DOMAIN-SUFFIX,tigerfintech.com",
+        "DOMAIN-SUFFIX,tigersecurities.com",
+        "DOMAIN-SUFFIX,itigertrader.com",
+        "DOMAIN-SUFFIX,tigertrader.app"
+      ],
+      ruleSets: [
+        { name: "proxynexus_futu", file: "futu.mrs" },
+        { name: "proxynexus_itiger", file: "itiger.mrs" }
+      ]
     }
   ];
 
-  const dedicatedGroups = serviceDefinitions.map((service) =>
-    makeTestGroup(
-      service.name,
-      service.url,
-      service.candidates,
-      service.expectedStatus,
-      service.interval
-    )
-  );
+  const dedicatedGroups = [];
+  serviceDefinitions.forEach((service) => {
+    if (service.type === "select" && Array.isArray(service.subGroups)) {
+      const activeSubGroups = service.subGroups.filter((sub) => sub.candidates.length > 0);
+      const allSingleCandidates = [...new Set(service.subGroups.flatMap((sub) => sub.candidates))];
+      const selectProxies =
+        activeSubGroups.length > 0
+          ? [...activeSubGroups.map((sub) => sub.name), ...allSingleCandidates]
+          : ["REJECT"];
+      dedicatedGroups.push({
+        name: service.name,
+        type: "select",
+        proxies: [...new Set(selectProxies)]
+      });
+      activeSubGroups.forEach((sub) => {
+        dedicatedGroups.push(
+          makeTestGroup(
+            sub.name,
+            service.url,
+            sub.candidates,
+            service.expectedStatus,
+            service.interval
+          )
+        );
+      });
+      return;
+    }
+
+    dedicatedGroups.push(
+      makeTestGroup(
+        service.name,
+        service.url,
+        service.candidates,
+        service.expectedStatus,
+        service.interval
+      )
+    );
+  });
 
   // ==========================================================
   // 第六层：处理普通“♻️ 自动选择”
@@ -701,6 +777,9 @@ function main(config) {
 
   const dedicatedNames = new Set([
     ...dedicatedGroups.map((group) => group.name),
+    ...serviceDefinitions.flatMap((service) =>
+      Array.isArray(service.subGroups) ? service.subGroups.map((sub) => sub.name) : []
+    ),
     ...serviceDefinitions.map((service) => service.gcpGroup).filter(Boolean),
     ...retiredGroupNames,
     GCP_EXIT_GROUP_NAME,
@@ -1158,7 +1237,7 @@ function main(config) {
   // 优先级：
   //
   // ① 嘉信与 Tailscale 直连规则
-  // ② APNs / YouTube / ChatGPT / Google（含 Gemini 与 Antigravity） / Claude / X（含 Grok） / Meta（含 Muse） / GitHub
+  // ② APNs / YouTube / ChatGPT / Google（含 Gemini 与 Antigravity） / Claude / X（含 Grok） / Meta（含 Muse） / GitHub / Brokers（富途与老虎）
   // ③ 机场原有规则
   //
   // Mihomo 从上到下依次匹配规则。
