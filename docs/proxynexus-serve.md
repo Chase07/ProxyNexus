@@ -30,7 +30,7 @@ ProxyNexus 公开仓库中的 [`override_desktop.js`](../override_desktop.js) �
 
 ## 三、当前已支持的 `secrets.json` 字段
 
-截至 `2026-12-01`，`~/Services/proxynexus-serve/server.js` 允许注入以下字段：
+截至 `2026-12-07`，`~/Services/proxynexus-serve/server.js` 允许注入以下字段：
 
 | 适用脚本 | 允许注入的键名 | 说明 |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ ProxyNexus 公开仓库中的 [`override_desktop.js`](../override_desktop.js) �
 | 通用 | `GCP_SS_PORT`、`GCP_SS_CIPHER`、`GCP_DIALER_PROXY` | 可选，用于覆盖默认端口 `443`、加密方式或自定义前置组 |
 | 通用 | `GCP_REALITY_UUID`、`GCP_REALITY_PUBLIC_KEY`、`GCP_REALITY_SHORT_ID` | 可选（用于开启 `GCP-Direct`；三者需同时填写，任一为占位符或仅填部分时服务返回 `503`） |
 | 通用 | `GCP_REALITY_SERVER`、`GCP_REALITY_PORT`、`GCP_REALITY_SERVERNAME`、`GCP_REALITY_FLOW`、`GCP_REALITY_FINGERPRINT` | 可选；`GCP_REALITY_SERVER` 留空或省略时模板自动复用 `GCP_SS_SERVER`，其余默认分别为 `8443`、`dl.google.com`、`xtls-rprx-vision`、`chrome` |
-| 仅手机端（`override_mobile.js`） | `TAILSCALE_HOSTNAME`、`TAILSCALE_AUTH_KEY`、`TAILSCALE_USE_MAGIC_DNS` | 可选，控制手机端内置 `type: tailscale` 出站参数 |
+| 仅手机端（`override_mobile.js`） | `TAILSCALE_HOSTNAME`、`TAILSCALE_AUTH_KEY`、`TAILSCALE_USE_MAGIC_DNS`、`TAILSCALE_HOSTS` | 可选，控制手机端内置 `type: tailscale` 出站参数与静态 `hosts` 映射（iOS `Clash-Client` 需配合 `TAILSCALE_HOSTS` 将 `*.ts.net` 直接映射至对应 Tailnet IP） |
 
 ---
 
@@ -48,3 +48,19 @@ ProxyNexus 公开仓库中的 [`override_desktop.js`](../override_desktop.js) �
 2. **模板脚本已接入**：[`override_desktop.js`](../override_desktop.js) 与 [`override_mobile.js`](../override_mobile.js) 已新增 `GCP_REALITY_*` 留空常量、`GCP-Direct` 节点、`GCP_Exit_Auto` / `GCP_Exit` 与 `GCP_Relay_Auto`。
 3. **本地合并服务已放行**：`~/Services/proxynexus-serve/server.js` 的 `SCRIPT_ALLOWED_KEYS` 与 `buildInjectedVariables()` 已支持校验并注入 `GCP_REALITY_*`。
 4. **本地私有配置写入方式**：只需在 `~/.config/proxynexus/secrets.json` 中补齐 `"GCP_REALITY_UUID"`、`"GCP_REALITY_PUBLIC_KEY"`、`"GCP_REALITY_SHORT_ID"`（与现有 `GCP_SS_SERVER` 同机时可省略 `GCP_REALITY_SERVER`，日后独立部署时再额外指定），即可在各设备客户端刷新覆写脚本使用。
+
+---
+
+## 五、移动端 Tailscale DNS 适配与 `TAILSCALE_HOSTS` 保留原因
+
+2026-12-07 对 Android（FlClash）与 iOS（ProjectClash / Clash-Client）进行了实机与运行配置对照排查，结论如下：
+
+1. **为什么 `"+.ts.net": "ts://Tailscale"` 必须置顶在 `dns.nameserver-policy` 第一项**：
+   - 上游 `geosite:private` 列表收录了 `ts.net`，而机场订阅常带有 `geosite:cn,apple,category-games@cn,private` 策略指向国内公共/系统 DNS（如 `119.29.29.29`、`223.5.5.5`、`system`）。
+   - 内核按顺序遍历 `nameserver-policy`；原先把 `"+.ts.net"` 拼在原策略之后时，查询 `*.ts.net` 会被 `geosite:private` 抢先截胡并向公网 DNS 发起无效解析。现已在 [`override_mobile.js`](../override_mobile.js) 中改为置顶插入。
+2. **为什么仍需保留 `TAILSCALE_HOSTS`（不可仅靠置顶 `ts://Tailscale`）**：
+   - 实机对照验证显示：去掉 `hosts` 后，即使运行时配置里的 `nameserver-policy` 已将 `"+.ts.net": "ts://Tailscale"` 放在首行，**Android FlClash 可正常访问，但 iOS Clash-Client 仍无法解析私有 `*.ts.net` 域名**（恢复 `TAILSCALE_HOSTS` 后 iOS Safari / Chrome 即刻恢复访问）。
+   - 由于 `hosts` 在 Mihomo DNS 中间件中的优先级高于 `fake-ip` 与 `nameserver-policy`，通过 `TAILSCALE_HOSTS` 注入静态映射后，手机端可直接获得目标节点的 Tailnet IPv4，并继续由前置规则 `DOMAIN-SUFFIX,ts.net,Tailscale` 经内置 `Tailscale` 隧道建连，兼容 `Tailscale Serve` HTTPS 域名校验与服务端 `Host` 白名单，同时不向公开仓库暴露个人域名或内网 IP。
+3. **本地配置与客户端刷新要点**：
+   - 在本机 `~/.config/proxynexus/secrets.json` 补充形如 `"TAILSCALE_HOSTS": { "<设备名>.<你的tailnet>.ts.net": "<100.x.x.x>" }` 的映射即可（`server.js` 会校验非空与非占位符）。
+   - 客户端更新配置后，确认 `dns.use-hosts` 保持开启，重连一次 VPN 并执行一次「清空 DNS 缓存」使映射立即生效。

@@ -116,6 +116,11 @@ function main(config) {
   // 部分客户端若不支持 dns.nameserver-policy 中的 ts://Tailscale，可改为 false，
   // 仅保留 IP-CIDR 规则通过 Tailscale 内网 IP（如 http://100.x.x.x:<端口>）直连。
   const TAILSCALE_USE_MAGIC_DNS = true;
+  // 可选静态 Tailscale Hosts 映射（公开模板保持为空对象；可通过 proxynexus-serve 从本地 secrets.json 注入）。
+  // 实测 Android FlClash 可仅靠置顶的 "+.ts.net": "ts://Tailscale" 解析，但 iOS Clash-Client
+  // 即使将 "+.ts.net" 置顶后去掉 hosts 仍会解析失败；启用本项会自动设置 dns.enable = true、
+  // dns["use-hosts"] = true 并合并写入顶层 hosts，确保 iOS 也能直接解析私有 *.ts.net 域名。
+  const TAILSCALE_HOSTS = {};
 
   // GCP Shadowsocks-2022 中转节点（默认留空模板；填入服务器 IP 与密码后自动启用）。
   // 公开仓库切勿写入真实服务器 IP 或密钥。
@@ -1223,9 +1228,63 @@ function main(config) {
         ? config.dns["nameserver-policy"]
         : {};
 
-    config.dns["nameserver-policy"] = {
-      ...existingPolicy,
+    // 必须将 "+.ts.net" 放在原 nameserver-policy 之前：
+    // 机场常带有 geosite:...,private -> [119.29.29.29, 223.5.5.5, system]，而上游 geosite:private
+    // 包含 ts.net，若排在前面会抢先拦截 *.ts.net 发往公网/系统 DNS，导致 ts://Tailscale 无法命中。
+    const nextPolicy = {
       "+.ts.net": "ts://" + TAILSCALE_PROXY_NAME
+    };
+    Object.entries(existingPolicy).forEach(([key, value]) => {
+      if (key !== "+.ts.net") {
+        nextPolicy[key] = value;
+      }
+    });
+    config.dns["nameserver-policy"] = nextPolicy;
+  }
+
+  const normalizedTailscaleHosts = {};
+  if (TAILSCALE_HOSTS && typeof TAILSCALE_HOSTS === "object" && !Array.isArray(TAILSCALE_HOSTS)) {
+    Object.entries(TAILSCALE_HOSTS).forEach(([domain, target]) => {
+      const cleanDomain = typeof domain === "string" ? domain.trim() : "";
+      if (!cleanDomain) {
+        return;
+      }
+      if (typeof target === "string") {
+        const cleanTarget = target.trim();
+        if (cleanTarget) {
+          normalizedTailscaleHosts[cleanDomain] = cleanTarget;
+        }
+        return;
+      }
+      if (Array.isArray(target)) {
+        const cleanList = target
+          .filter((item) => typeof item === "string")
+          .map((item) => item.trim())
+          .filter(Boolean);
+        if (cleanList.length === 1) {
+          normalizedTailscaleHosts[cleanDomain] = cleanList[0];
+        } else if (cleanList.length > 1) {
+          normalizedTailscaleHosts[cleanDomain] = cleanList;
+        }
+      }
+    });
+  }
+
+  if (Object.keys(normalizedTailscaleHosts).length > 0) {
+    if (!config.dns || typeof config.dns !== "object" || Array.isArray(config.dns)) {
+      config.dns = {};
+    }
+    config.dns.enable = true;
+    config.dns["use-hosts"] = true;
+
+    const existingHosts =
+      config.hosts && typeof config.hosts === "object" && !Array.isArray(config.hosts)
+        ? config.hosts
+        : {};
+
+    config.hosts = {
+      ...existingHosts,
+      ...normalizedTailscaleHosts
     };
   }
 
