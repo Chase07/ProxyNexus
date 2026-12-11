@@ -49,10 +49,10 @@
  * 单独测速。
  * 允许香港，其他筛选条件不变。
  *
- * 富途牛牛与老虎证券（Brokers）：
- * 创建 Brokers（select）总控组以及按地区拆分的 Brokers_HK / Brokers_SG（url-test），
- * 默认优先走 Brokers_HK（固定香港低延迟出口），支持在面板一键切至 Brokers_SG 或新/港单节点；
- * 避免跨区频繁跳 IP 触发风控，并使两家券商流量在机场直连规则之前走境外代理。
+ * 富途牛牛、老虎证券与嘉信理财（Brokers）：
+ * 创建 Brokers（select）总控组以及按地区拆分的 Brokers_HK / Brokers_SG（fallback 故障转移，600 秒探测一次），
+ * 默认优先走 Brokers_HK（正常时固定首个香港可用节点不切换，仅在失效时自动故障转移），支持在面板一键切至 Brokers_SG 或港/新单节点（含手动备选的“宽频”标签节点）；
+ * 避免频繁跳 IP 触发风控，并使三家券商流量在机场直连规则之前走境外代理。
  *
  *【兼容范围】
  *
@@ -206,6 +206,8 @@ function main(config) {
   const IPV6_NODE = /IPv6|(?:^|[^A-Za-z0-9])V6(?:$|[^A-Za-z0-9])/i;
   const DUAL_STACK_NODE = /双栈|dual[\s_-]*stack/i;
   const SPECIAL_TAG_NODE = /无痕|宽频|边缘/;
+  const BROADBAND_NODE = /宽频/;
+  const EXCLUDED_BROKER_SPECIAL_TAG_NODE = /无痕|边缘/;
 
   function isIpv6OnlyNode(name) {
     return IPV6_NODE.test(name) && !DUAL_STACK_NODE.test(name);
@@ -360,9 +362,22 @@ function main(config) {
   // Meta AI / Muse 只保留美国和新加坡节点。
   const metaNames = aiNames.filter((name) => US.test(name) || SINGAPORE.test(name));
 
-  // 富途牛牛 / 老虎证券按香港与新加坡分拆候选节点，避免自动测速跨地区横跳。
+  // 富途牛牛 / 老虎证券 / 嘉信理财按香港与新加坡分拆故障转移候选节点，并放开名称含“宽频”的港/新节点到 Brokers 手动备选列表。
   const brokerHkNames = generalServiceNames.filter((name) => HK.test(name));
   const brokerSgNames = generalServiceNames.filter((name) => SINGAPORE.test(name));
+  const brokerBroadbandPool = allNames.filter(
+    (name) =>
+      BROADBAND_NODE.test(name) &&
+      !EXCLUDED_BROKER_SPECIAL_TAG_NODE.test(name) &&
+      !isIpv6OnlyNode(name) &&
+      !isUnicomOnly(name) &&
+      !REMOTE_REGION.test(name) &&
+      getMultiplier(name) <= MAX_MULTIPLIER
+  );
+  const brokerBroadbandNames = [
+    ...brokerBroadbandPool.filter((name) => HK.test(name)),
+    ...brokerBroadbandPool.filter((name) => SINGAPORE.test(name))
+  ];
 
   // Google 组已通过 aiNames 排除纯 IPv6 / V6（放行 IPv6 双栈）、无痕/宽频/边缘与香港节点。
   // 这里只能识别节点名称标签，无法判断未标注节点的真实出口协议。
@@ -667,13 +682,15 @@ function main(config) {
     {
       name: "Brokers",
       type: "select",
+      subGroupType: "fallback",
       url: "https://www.futuhk.com/",
       expectedStatus: SERVICE_STATUS,
-      interval: SERVICE_TEST_INTERVAL,
+      interval: NORMAL_TEST_INTERVAL,
       subGroups: [
         { name: "Brokers_HK", candidates: brokerHkNames },
         { name: "Brokers_SG", candidates: brokerSgNames }
       ],
+      extraCandidates: brokerBroadbandNames,
       rules: [
         "DOMAIN-SUFFIX,futunn.com",
         "DOMAIN-SUFFIX,futu5.com",
@@ -694,11 +711,22 @@ function main(config) {
         "DOMAIN-SUFFIX,tigerfintech.com",
         "DOMAIN-SUFFIX,tigersecurities.com",
         "DOMAIN-SUFFIX,itigertrader.com",
-        "DOMAIN-SUFFIX,tigertrader.app"
+        "DOMAIN-SUFFIX,tigertrader.app",
+        "DOMAIN-SUFFIX,schwab.com",
+        "DOMAIN-SUFFIX,schwab.com.cn",
+        "DOMAIN-SUFFIX,schwab.com.hk",
+        "DOMAIN-SUFFIX,schwab.com.sg",
+        "DOMAIN-SUFFIX,schwab.co.uk",
+        "DOMAIN-SUFFIX,schwabcdn.com",
+        "DOMAIN-SUFFIX,aboutschwab.com",
+        "DOMAIN-SUFFIX,schwabassetmanagement.com",
+        "DOMAIN-SUFFIX,schwabplan.com",
+        "DOMAIN-SUFFIX,thinkorswim.com"
       ],
       ruleSets: [
         { name: "proxynexus_futu", file: "futu.mrs" },
-        { name: "proxynexus_itiger", file: "itiger.mrs" }
+        { name: "proxynexus_itiger", file: "itiger.mrs" },
+        { name: "proxynexus_schwab", file: "schwab.mrs" }
       ]
     }
   ];
@@ -707,9 +735,14 @@ function main(config) {
   serviceDefinitions.forEach((service) => {
     if (service.type === "select" && Array.isArray(service.subGroups)) {
       const activeSubGroups = service.subGroups.filter((sub) => sub.candidates.length > 0);
-      const allSingleCandidates = [...new Set(service.subGroups.flatMap((sub) => sub.candidates))];
+      const allSingleCandidates = [
+        ...new Set([
+          ...service.subGroups.flatMap((sub) => sub.candidates),
+          ...(Array.isArray(service.extraCandidates) ? service.extraCandidates : [])
+        ])
+      ];
       const selectProxies =
-        activeSubGroups.length > 0
+        activeSubGroups.length > 0 || allSingleCandidates.length > 0
           ? [...activeSubGroups.map((sub) => sub.name), ...allSingleCandidates]
           : ["REJECT"];
       dedicatedGroups.push({
@@ -718,14 +751,23 @@ function main(config) {
         proxies: [...new Set(selectProxies)]
       });
       activeSubGroups.forEach((sub) => {
+        const subType = sub.type || service.subGroupType || "url-test";
         dedicatedGroups.push(
-          makeTestGroup(
-            sub.name,
-            service.url,
-            sub.candidates,
-            service.expectedStatus,
-            service.interval
-          )
+          subType === "fallback"
+            ? makeFallbackGroup(
+                sub.name,
+                service.url,
+                sub.candidates,
+                service.expectedStatus,
+                service.interval
+              )
+            : makeTestGroup(
+                sub.name,
+                service.url,
+                sub.candidates,
+                service.expectedStatus,
+                service.interval
+              )
         );
       });
       return;
@@ -1134,28 +1176,7 @@ function main(config) {
   };
 
   // ==========================================================
-  // 8.1 嘉信理财 Schwab：强制直连
-  // ==========================================================
-  //
-  // 嘉信网站不走代理。
-  // DIRECT 规则必须放在其他分流规则之前。
-  //
-  // DOMAIN-SUFFIX 同时匹配主域名及其子域名。
-  //
-  // 例如：
-  // www.schwab.com → DIRECT
-  // client.schwab.com → DIRECT
-  // schwab.com.hk → DIRECT
-
-  const schwabDirectRules = [
-    "DOMAIN-SUFFIX,schwab.com,DIRECT",
-    "DOMAIN-SUFFIX,schwab.com.cn,DIRECT",
-    "DOMAIN-SUFFIX,schwab.com.hk,DIRECT",
-    "DOMAIN-SUFFIX,schwab.co.uk,DIRECT"
-  ];
-
-  // ==========================================================
-  // 8.2 Tailscale：强制直连（兼顾 TUN 模式）
+  // 8.1 Tailscale：强制直连（兼顾 TUN 模式）
   // ==========================================================
   //
   // 避免开启代理客户端 TUN 模式时劫持 Tailscale 隧道流量、
@@ -1197,7 +1218,7 @@ function main(config) {
   }
 
   // ==========================================================
-  // 8.3 默认开启域名嗅探（Sniffer）
+  // 8.2 默认开启域名嗅探（Sniffer）
   // ==========================================================
   //
   // 仅在原配置未启用 sniffer 时补齐默认配置，
@@ -1231,22 +1252,22 @@ function main(config) {
   }
 
   // ==========================================================
-  // 8.4 合并最终分流规则
+  // 8.3 合并最终分流规则
   // ==========================================================
   //
   // 优先级：
   //
-  // ① 嘉信与 Tailscale 直连规则
-  // ② APNs / YouTube / ChatGPT / Google（含 Gemini 与 Antigravity） / Claude / X（含 Grok） / Meta（含 Muse） / GitHub / Brokers（富途与老虎）
+  // ① Tailscale 直连规则
+  // ② APNs / YouTube / ChatGPT / Google（含 Gemini 与 Antigravity） / Claude / X（含 Grok） / Meta（含 Muse） / GitHub / Brokers（富途、老虎与嘉信理财）
   // ③ 机场原有规则
   //
   // Mihomo 从上到下依次匹配规则。
-  // 嘉信域名与 Tailscale 流量优先 DIRECT。
+  // Tailscale 流量优先 DIRECT。
 
   const originalRules = Array.isArray(config.rules) ? config.rules : [];
 
   config.rules = [
-    ...new Set([...schwabDirectRules, ...tailscaleDirectRules, ...serviceRules, ...originalRules])
+    ...new Set([...tailscaleDirectRules, ...serviceRules, ...originalRules])
   ];
 
   // ==========================================================
