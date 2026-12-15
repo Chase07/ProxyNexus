@@ -21,7 +21,7 @@ ProxyNexus 公开仓库中的 [`override_desktop.js`](../override_desktop.js) �
 
 ## 二、请求处理与合并机制
 
-1. **访问路由**：设备通过 `http://<Tailscale_IP或127.0.0.1>:18080/s/<AUTH_TOKEN>/<override_desktop.js|override_mobile.js>` 发起 `GET` 请求；服务使用恒定时间比对校验 `AUTH_TOKEN`。
+1. **访问路由**：设备通过 `http://<Tailscale_IP或127.0.0.1>:18080/s/<AUTH_TOKEN>/<override_desktop.js|override_mobile.js|override_mobile_native.js>` 发起 `GET` 请求；服务使用恒定时间比对校验 `AUTH_TOKEN`。其中 `override_mobile_native.js` 复用 [`override_mobile.js`](../override_mobile.js) 模板，并自动将 `ENABLE_TAILSCALE_INJECTION` 覆盖为 `false`（适配 FlClash 0.9.6+ 原生 Tailscale 开关，免去在客户端手动修改开关）。
 2. **模板同步**：鉴权通过后，服务会先执行 `git -C <repoDir> pull --ff-only origin main`（默认 `5000ms` 超时、`10000ms` 冷却时间）；若拉取失败（例如离线或工作区与远端有分歧），会记录告警并**回退读取本地仓库副本**。
 3. **白名单变量注入**：仅允许 `SCRIPT_ALLOWED_KEYS` 中声明的键名覆盖模板顶部的 `const <KEY> = ...;` 声明（逐行精确匹配 1 次，缺失或重复匹配会报错返回 `500`）。
 4. **语法校验与响应**：注入后使用 `vm.Script` 做语法校验，通过后以 `Cache-Control: no-store` 返回最终脚本。
@@ -30,15 +30,16 @@ ProxyNexus 公开仓库中的 [`override_desktop.js`](../override_desktop.js) �
 
 ## 三、当前已支持的 `secrets.json` 字段
 
-截至 `2026-12-07`，`~/Services/proxynexus-serve/server.js` 允许注入以下字段：
+截至 `2026-12-15`，`~/Services/proxynexus-serve/server.js` 允许注入以下字段：
 
 | 适用脚本 | 允许注入的键名 | 说明 |
 | --- | --- | --- |
-| 通用（`override_desktop.js` 与 `override_mobile.js`） | `GCP_SS_SERVER`、`GCP_SS_PASSWORD` | **必填**（为空或占位符时服务返回 `503`） |
+| 通用（`override_desktop.js`、`override_mobile.js` 与 `override_mobile_native.js`） | `GCP_SS_SERVER`、`GCP_SS_PASSWORD` | **必填**（为空或占位符时服务返回 `503`） |
 | 通用 | `GCP_SS_PORT`、`GCP_SS_CIPHER`、`GCP_DIALER_PROXY` | 可选，用于覆盖默认端口 `443`、加密方式或自定义前置组 |
 | 通用 | `GCP_REALITY_UUID`、`GCP_REALITY_PUBLIC_KEY`、`GCP_REALITY_SHORT_ID` | 可选（用于开启 `GCP-Direct`；三者需同时填写，任一为占位符或仅填部分时服务返回 `503`） |
 | 通用 | `GCP_REALITY_SERVER`、`GCP_REALITY_PORT`、`GCP_REALITY_SERVERNAME`、`GCP_REALITY_FLOW`、`GCP_REALITY_FINGERPRINT` | 可选；`GCP_REALITY_SERVER` 留空或省略时模板自动复用 `GCP_SS_SERVER`，其余默认分别为 `8443`、`dl.google.com`、`xtls-rprx-vision`、`chrome` |
-| 仅手机端（`override_mobile.js`） | `TAILSCALE_HOSTNAME`、`TAILSCALE_AUTH_KEY`、`TAILSCALE_USE_MAGIC_DNS`、`TAILSCALE_HOSTS` | 可选，控制手机端内置 `type: tailscale` 出站参数与静态 `hosts` 映射（iOS `Clash-Client` 需配合 `TAILSCALE_HOSTS` 将 `*.ts.net` 直接映射至对应 Tailnet IP） |
+| 仅手机端（`override_mobile.js`） | `ENABLE_TAILSCALE_INJECTION`、`TAILSCALE_HOSTNAME`、`TAILSCALE_AUTH_KEY`、`TAILSCALE_USE_MAGIC_DNS`、`TAILSCALE_HOSTS` | 可选，控制手机端是否注入内置 `type: tailscale` 出站及静态 `hosts` 映射（iOS `Clash-Client` 需配合 `TAILSCALE_HOSTS` 将 `*.ts.net` 直接映射至对应 Tailnet IP） |
+| 原生开关手机端（`override_mobile_native.js`） | 同 `override_mobile.js`（自动强制 `ENABLE_TAILSCALE_INJECTION = false`） | 复用 [`override_mobile.js`](../override_mobile.js) 模板并将 `ENABLE_TAILSCALE_INJECTION` 强制置为 `false`，供 FlClash 0.9.6+ 使用原生 Tailscale 开关时直接订阅更新 |
 
 ---
 
