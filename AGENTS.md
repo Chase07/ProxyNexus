@@ -3,7 +3,7 @@
 ## 项目说明
 
 - 项目用途：维护 Clash / Mihomo 通用扩展脚本，为常用服务生成测速组、静态分流规则和远程 rule-provider。
-- 主要入口：[`proxynexus.js`](proxynexus.js)（单一核心脚本，通过顶部 `TAILSCALE_MODE` 切换 `"none"` / `"direct"` / `"builtin"` 三种 Tailscale 处理模式），通过 `main(config)` 修改并返回配置。
+- 主要入口：[`proxynexus.js`](proxynexus.js)（单一核心脚本，通过顶部 `TAILSCALE_MODE` 切换 `"none"` / `"direct"` / `"ts"` 三种 Tailscale 处理模式），通过 `main(config)` 修改并返回配置。
 - 项目说明和服务规则清单：[`README.md`](README.md)。具体服务、筛选条件或上游规则有变更时，检查并同步更新 README。
 
 ## 工作方式

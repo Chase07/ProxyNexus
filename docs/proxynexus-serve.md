@@ -24,8 +24,8 @@ ProxyNexus 公开仓库中的 [`proxynexus.js`](../proxynexus.js) 始终保持�
 1. **访问路由**：设备通过 `http://<Tailscale_IP或127.0.0.1>:18080/s/<AUTH_TOKEN>/<proxynexus.js|proxynexus_direct.js|proxynexus_ts.js>` 发起 `GET` 请求；服务使用恒定时间比对校验 `AUTH_TOKEN`。三个路由均读取同一份 [`proxynexus.js`](../proxynexus.js) 模板，并由路由自动决定 `TAILSCALE_MODE`：
    - `proxynexus.js` → `TAILSCALE_MODE = "none"`（小米 17 Pro 等 FlClash 0.9.6+ 原生开关设备）；
    - `proxynexus_direct.js` → `TAILSCALE_MODE = "direct"`（Mac / Windows 电脑配合官方 Tailscale 客户端）；
-   - `proxynexus_ts.js` → `TAILSCALE_MODE = "builtin"`（iPhone 等需内置 `type: tailscale` 节点与 `TAILSCALE_HOSTS` 的设备）。
-   - 向后兼容别名：`override_mobile_native.js`（`"none"`）、`override_desktop.js`（`"direct"`）、`override_mobile.js`（`"builtin"`）。
+   - `proxynexus_ts.js` → `TAILSCALE_MODE = "ts"`（iPhone 等需内置 `type: tailscale` 节点与 `TAILSCALE_HOSTS` 的设备）。
+   - 向后兼容别名：`override_mobile_native.js`（`"none"`）、`override_desktop.js`（`"direct"`）、`override_mobile.js`（`"ts"`）。
 2. **模板同步**：鉴权通过后，服务会先执行 `git -C <repoDir> pull --ff-only origin main`（默认 `5000ms` 超时、`10000ms` 冷却时间）；若拉取失败（例如离线或工作区与远端有分歧），会记录告警并**回退读取本地仓库副本**。
 3. **白名单变量注入**：仅允许 `SCRIPT_ALLOWED_KEYS` 中声明的键名覆盖模板顶部的 `const <KEY> = ...;` 声明（逐行精确匹配 1 次，缺失或重复匹配会报错返回 `500`）。
 4. **语法校验与响应**：注入后使用 `vm.Script` 做语法校验，通过后以 `Cache-Control: no-store` 返回最终脚本。
@@ -42,7 +42,7 @@ ProxyNexus 公开仓库中的 [`proxynexus.js`](../proxynexus.js) 始终保持�
 | 全部路由 | `GCP_SS_PORT`、`GCP_SS_CIPHER`、`GCP_DIALER_PROXY` | 可选，用于覆盖默认端口 `443`、加密方式或自定义前置组 |
 | 全部路由 | `GCP_REALITY_UUID`、`GCP_REALITY_PUBLIC_KEY`、`GCP_REALITY_SHORT_ID` | 可选（用于开启 `GCP-Direct`；三者需同时填写，任一为占位符或仅填部分时服务返回 `503`） |
 | 全部路由 | `GCP_REALITY_SERVER`、`GCP_REALITY_PORT`、`GCP_REALITY_SERVERNAME`、`GCP_REALITY_FLOW`、`GCP_REALITY_FINGERPRINT` | 可选；`GCP_REALITY_SERVER` 留空或省略时模板自动复用 `GCP_SS_SERVER`，其余默认分别为 `8443`、`dl.google.com`、`xtls-rprx-vision`、`chrome` |
-| 全部路由（由路由自动决定） | `TAILSCALE_MODE` | 由访问路径自动注入：`proxynexus.js` 为 `"none"`、`proxynexus_direct.js` 为 `"direct"`、`proxynexus_ts.js` 为 `"builtin"` |
+| 全部路由（由路由自动决定） | `TAILSCALE_MODE` | 由访问路径自动注入：`proxynexus.js` 为 `"none"`、`proxynexus_direct.js` 为 `"direct"`、`proxynexus_ts.js` 为 `"ts"` |
 | 内置节点路由（`proxynexus_ts.js` / 兼容别名 `override_mobile.js`） | `TAILSCALE_HOSTNAME`、`TAILSCALE_AUTH_KEY`、`TAILSCALE_USE_MAGIC_DNS`、`TAILSCALE_HOSTS` | 可选，控制内置 `type: tailscale` 出站参数与静态 `hosts` 映射（iOS `Clash-Client` 需配合 `TAILSCALE_HOSTS` 将 `*.ts.net` 直接映射至对应 Tailnet IP） |
 
 ---
@@ -62,7 +62,7 @@ ProxyNexus 公开仓库中的 [`proxynexus.js`](../proxynexus.js) 始终保持�
 
 1. **为什么 `"+.ts.net": "ts://Tailscale"` 必须置顶在 `dns.nameserver-policy` 第一项**：
    - 上游 `geosite:private` 列表收录了 `ts.net`，而机场订阅常带有 `geosite:cn,apple,category-games@cn,private` 策略指向国内公共/系统 DNS（如 `119.29.29.29`、`223.5.5.5`、`system`）。
-   - 内核按顺序遍历 `nameserver-policy`；原先把 `"+.ts.net"` 拼在原策略之后时，查询 `*.ts.net` 会被 `geosite:private` 抢先截胡并向公网 DNS 发起无效解析。现已在 [`proxynexus.js`](../proxynexus.js) 的 `"builtin"` 模式中改为置顶插入。
+   - 内核按顺序遍历 `nameserver-policy`；原先把 `"+.ts.net"` 拼在原策略之后时，查询 `*.ts.net` 会被 `geosite:private` 抢先截胡并向公网 DNS 发起无效解析。现已在 [`proxynexus.js`](../proxynexus.js) 的 `"ts"` 模式中改为置顶插入。
 2. **为什么仍需保留 `TAILSCALE_HOSTS`（不可仅靠置顶 `ts://Tailscale`）**：
    - 实机对照验证显示：去掉 `hosts` 后，即使运行时配置里的 `nameserver-policy` 已将 `"+.ts.net": "ts://Tailscale"` 放在首行，**Android FlClash 可正常访问，但 iOS Clash-Client 仍无法解析私有 `*.ts.net` 域名**（恢复 `TAILSCALE_HOSTS` 后 iOS Safari / Chrome 即刻恢复访问）。
    - 由于 `hosts` 在 Mihomo DNS 中间件中的优先级高于 `fake-ip` 与 `nameserver-policy`，通过 `TAILSCALE_HOSTS` 注入静态映射后，手机端可直接获得目标节点的 Tailnet IPv4，并继续由前置规则 `DOMAIN-SUFFIX,ts.net,Tailscale` 经内置 `Tailscale` 隧道建连，兼容 `Tailscale Serve` HTTPS 域名校验与服务端 `Host` 白名单，同时不向公开仓库暴露个人域名或内网 IP。

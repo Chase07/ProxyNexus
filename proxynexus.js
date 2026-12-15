@@ -56,7 +56,7 @@
  * - "direct"：外置官方 Tailscale 客户端兼容模式，生成 100.64.0.0/10、fd7a:115c:a1e0::/48、ts.net
  *   与官方 Tailscale 进程名的 DIRECT 规则，并向 tun.route-exclude-address / dns.fake-ip-filter 合并追加排除项；
  *   适用于桌面端（macOS / Windows）配合官方 Tailscale 客户端。
- * - "builtin"：Mihomo 内置 type: tailscale 出站模式，追加 Tailscale 节点、ts://Tailscale、TAILSCALE_HOSTS
+ * - "ts"：Mihomo 内置 type: tailscale 出站模式，追加 Tailscale 节点、ts://Tailscale、TAILSCALE_HOSTS
  *   与前置规则，并默认将 TAILSCALE_AUTH_KEY 留空（支持日志链接授权或临时填入一次性 key 上线后再清空）；
  *   适用于不支持原生 Tailscale 开关的客户端（如 iOS Mihomo 客户端）。
  * - 公开脚本切勿写入任何真实密钥、Auth Key、服务器 IP、个人 Tailnet 后缀或内网 IP。
@@ -65,7 +65,7 @@
  *
  * 适用于支持 Mihomo / Concord 配置结构、JavaScript 扩展脚本接口与 HTTP rule-provider 的客户端
  * （如 FlClash、Clash Verge Rev、Clash for macOS、ProjectClash / iOS Mihomo 客户端等）。
- * 启用 "builtin" 模式时需客户端内核编译带 with_gvisor 且未加 no_tailscale。
+ * 启用 "ts" 模式时需客户端内核编译带 with_gvisor 且未加 no_tailscale。
  *
  * 只处理当前订阅 config.proxies 中的静态节点。
  * 不会把不同机场的节点合并成一个订阅。
@@ -111,13 +111,13 @@ function main(config) {
   // Tailscale 接管模式（仅保留单份核心脚本，按模式控制 Tailscale 逻辑）：
   // - "none"（默认）：纯净分流版，不处理 Tailscale（适用于公开分享、FlClash 0.9.6+ 原生 Tailscale 开关）。
   // - "direct"：放行外置官方 Tailscale 客户端（生成 DIRECT 规则、route-exclude-address 与 fake-ip-filter）。
-  // - "builtin"：注入 Mihomo 内置 type: tailscale 出站、ts://Tailscale、TAILSCALE_HOSTS 与前置规则（iOS 等例外设备）。
+  // - "ts"：注入 Mihomo 内置 type: tailscale 出站、ts://Tailscale、TAILSCALE_HOSTS 与前置规则（iOS 等例外设备）。
   const TAILSCALE_MODE = "none";
   const tailscaleMode = typeof TAILSCALE_MODE === "string" ? TAILSCALE_MODE.trim().toLowerCase() : "none";
-  if (tailscaleMode !== "none" && tailscaleMode !== "direct" && tailscaleMode !== "builtin") {
+  if (tailscaleMode !== "none" && tailscaleMode !== "direct" && tailscaleMode !== "ts") {
     throw new Error(`Unsupported TAILSCALE_MODE: ${TAILSCALE_MODE}`);
   }
-  // 内置 Tailscale 出站参数（仅 TAILSCALE_MODE === "builtin" 时生效）：
+  // 内置 Tailscale 出站参数（仅 TAILSCALE_MODE === "ts" 时生效）：
   // - TAILSCALE_AUTH_KEY 默认留空；仅非空时写入 auth-key（可由日志链接授权，或临时填入一次性 key 上线后再清空）。
   // - 公开仓库切勿写入真实密钥。
   const TAILSCALE_PROXY_NAME = "Tailscale";
@@ -338,7 +338,7 @@ function main(config) {
             node &&
             typeof node.name === "string" &&
             !isTailscaleNodeType(node.type) &&
-            (tailscaleMode !== "builtin" || node.name !== TAILSCALE_PROXY_NAME) &&
+            (tailscaleMode !== "ts" || node.name !== TAILSCALE_PROXY_NAME) &&
             node.name !== GCP_PROXY_NAME &&
             node.name !== GCP_DIRECT_PROXY_NAME &&
             !INFO.test(node.name)
@@ -350,7 +350,7 @@ function main(config) {
   function isNormalAutoCandidateName(name) {
     return (
       typeof name === "string" &&
-      (tailscaleMode !== "builtin" || name !== TAILSCALE_PROXY_NAME) &&
+      (tailscaleMode !== "ts" || name !== TAILSCALE_PROXY_NAME) &&
       !tailscaleNodeNames.has(name) &&
       name !== GCP_PROXY_NAME &&
       name !== GCP_DIRECT_PROXY_NAME &&
@@ -1259,7 +1259,7 @@ function main(config) {
   //
   // - "none"（默认）：跳过全部 Tailscale 注入与排除，仅保留服务分流（适用于分享与 FlClash 0.9.6+ 原生开关）。
   // - "direct"：生成官方 Tailscale App 直连规则并追加 tun.route-exclude-address / fake-ip-filter。
-  // - "builtin"：追加 Mihomo 内置 type: tailscale 节点，并配置 MagicDNS（ts://Tailscale）、Hosts 与前置规则。
+  // - "ts"：追加 Mihomo 内置 type: tailscale 节点，并配置 MagicDNS（ts://Tailscale）、Hosts 与前置规则。
 
   let tailscaleRules = [];
 
@@ -1298,7 +1298,7 @@ function main(config) {
 
       config.dns["fake-ip-filter"] = [...new Set([...existingFakeIpFilters, "+.ts.net"])];
     }
-  } else if (tailscaleMode === "builtin") {
+  } else if (tailscaleMode === "ts") {
     const tailscaleExcludeSet = new Set(["100.64.0.0/10", "fd7a:115c:a1e0::/48"]);
     const tailscaleAuthKey =
       typeof TAILSCALE_AUTH_KEY === "string" ? TAILSCALE_AUTH_KEY.trim() : "";
@@ -1476,7 +1476,7 @@ function main(config) {
   //
   // 优先级：
   //
-  // ① Tailscale 规则（仅 TAILSCALE_MODE 为 "direct" 或 "builtin" 时前置；"none" 模式不插入）
+  // ① Tailscale 规则（仅 TAILSCALE_MODE 为 "direct" 或 "ts" 时前置；"none" 模式不插入）
   // ② APNs / YouTube / ChatGPT / Google（含 Gemini 与 Antigravity） / Claude / X（含 Grok） / Meta（含 Muse） / GitHub / Brokers（富途、老虎与嘉信理财）
   // ③ 机场原有规则
   //
