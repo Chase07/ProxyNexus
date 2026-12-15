@@ -32,7 +32,7 @@
 - 若返回 `HTTP 200` 且包含目标 `environmentId`，说明 Tailscale 隧道、端口监听与 `tailscale serve` 均正常。
 
 ### 3. 系统代理与环境变量绕过层（FlClash）
-即使 [`override_desktop.js`](../override_desktop.js) 中配置了 `tailscaleDirectRules`（`100.64.0.0/10`、`fd7a:115c:a1e0::/48`、`DOMAIN-SUFFIX,ts.net` 均 `DIRECT`），如果系统代理层没有绕过，流量仍会**先进入 `127.0.0.1:7890`**，再由 Mihomo 吐回直连。一旦遇到 FlClash 重载、切配置、代理连接超时或 DNS/Fake-IP 异常，长连接（尤其是 WebSocket）就会超时断连。
+即使 [`proxynexus.js`](../proxynexus.js)（`TAILSCALE_MODE = "direct"`，即 `proxynexus_direct.js`）中配置了 `tailscaleDirectRules`（`100.64.0.0/10`、`fd7a:115c:a1e0::/48`、`DOMAIN-SUFFIX,ts.net` 均 `DIRECT`），如果系统代理层没有绕过，流量仍会**先进入 `127.0.0.1:7890`**，再由 Mihomo 吐回直连。一旦遇到 FlClash 重载、切配置、代理连接超时或 DNS/Fake-IP 异常，长连接（尤其是 WebSocket）就会超时断连。
 
 **必须区分两套代理入口：**
 
@@ -166,7 +166,7 @@ netstat -rn -f inet6
 ```
 - **判别依据**：
   - macOS 系统内建组件也会创建多个仅带 `fe80::` 地址的 `utun` 接口；只要路由表中没有接管全局默认路由或 `198.18.0.0/15` 的代理 TUN 路由，仅开启 FlClash 系统代理（如 `127.0.0.1:7890`）不会阻止物理网卡获取公网 IPv6。
-  - 若使用 TUN 模式，需确保 [`override_desktop.js`](../override_desktop.js) 中的 `tun.route-exclude-address` 已保留 `100.64.0.0/10` 与 `fd7a:115c:a1e0::/48`，且客户端界面侧未覆盖该排除列表。
+  - 若使用 TUN 模式，需确保 [`proxynexus.js`](../proxynexus.js)（`"direct"` 模式）中的 `tun.route-exclude-address` 已保留 `100.64.0.0/10` 与 `fd7a:115c:a1e0::/48`，且客户端界面侧未覆盖该排除列表。
   - 确认防火墙允许列表中包含 `io.tailscale.ipn.macsys.network-extension`（`Allow incoming connections`）。
 
 ### 4. 分析多层 NAT 拓扑与同网段双网卡端口竞争

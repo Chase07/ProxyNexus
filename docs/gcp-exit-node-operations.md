@@ -79,7 +79,7 @@ sudo systemctl restart shadowsocks-rust
 
 1. 先登录 `gcp-exit-node` 确认目标端口空闲，修改 `/etc/shadowsocks-rust/config.json` 中的 `"server_port"` 并重启 `shadowsocks-rust`。
 2. 在 Cloud Shell 更新 `allow-ss-exit` 防火墙规则，同时放行新端口的 `tcp` 和 `udp`。
-3. 在客户端脚本 [`override_desktop.js`](../override_desktop.js) 与 [`override_mobile.js`](../override_mobile.js) 中同步修改 `GCP_SS_PORT`，并在客户端重新加载脚本验证 `GCP-Relay`。
+3. 在客户端脚本 [`proxynexus.js`](../proxynexus.js) 中同步修改 `GCP_SS_PORT`，并在客户端重新加载脚本验证 `GCP-Relay`。
 
 ---
 

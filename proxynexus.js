@@ -1,6 +1,6 @@
 /**
  * ============================================================
- * Clash for macOS（Hako）/ Clash Verge Rev / ProjectClash / FlClash 通用扩展脚本
+ * ProxyNexus Clash / Mihomo 通用扩展脚本（proxynexus.js）
  * ============================================================
  *
  *【当前两家机场的不同处理方式】
@@ -32,11 +32,6 @@
  * 两者同时启用时额外生成 GCP_Exit_Auto（url-test 对比直连与中转）和 GCP_Exit（select 在 GCP_Exit_Auto / GCP-Direct / GCP-Relay 间切换），
  * 并由四个 fallback 自动容灾组（Google_GCP / ChatGPT_GCP / Claude_GCP / Muse_GCP）优先走 GCP_Exit（单路启用时直指该路）、失效时回退各自原服务自动组；其余 google.mrs 与 Meta 旗下大流量仍走机场。
  *
- *【留空模板约定】
- *
- * GCP_SS_* 与 GCP_REALITY_* 的服务器地址、密码、UUID、PublicKey 与 ShortID 默认留空，公开脚本不含真实凭据。
- * 两者均未启用时不生成 GCP 节点与 *_GCP 容灾组，所有 AI 规则自动回退原服务测速组。
- *
  * X 与 Grok：
  * 共用 SpaceX_Auto，使用 X 网站测速并合并两类域名规则。
  *
@@ -54,12 +49,23 @@
  * 默认优先走 Brokers_HK（正常时固定首个香港可用节点不切换，仅在失效时自动故障转移），支持在面板一键切至 Brokers_SG 或港/新单节点（含手动备选的“宽频”标签节点）；
  * 避免频繁跳 IP 触发风控，并使三家券商流量在机场直连规则之前走境外代理。
  *
+ *【Tailscale 模式说明（TAILSCALE_MODE）】
+ *
+ * - "none"（默认）：纯净分流版，不注入 Tailscale 节点/DNS/Hosts/规则，也不添加 route-exclude-address 与 DIRECT；
+ *   适用于公开分享给他人、以及已在客户端启用原生 Tailscale 开关的设备（如 FlClash 0.9.6+）。
+ * - "direct"：外置官方 Tailscale 客户端兼容模式，生成 100.64.0.0/10、fd7a:115c:a1e0::/48、ts.net
+ *   与官方 Tailscale 进程名的 DIRECT 规则，并向 tun.route-exclude-address / dns.fake-ip-filter 合并追加排除项；
+ *   适用于桌面端（macOS / Windows）配合官方 Tailscale 客户端。
+ * - "builtin"：Mihomo 内置 type: tailscale 出站模式，追加 Tailscale 节点、ts://Tailscale、TAILSCALE_HOSTS
+ *   与前置规则，并默认将 TAILSCALE_AUTH_KEY 留空（支持日志链接授权或临时填入一次性 key 上线后再清空）；
+ *   适用于不支持原生 Tailscale 开关的客户端（如 iOS Mihomo 客户端）。
+ * - 公开脚本切勿写入任何真实密钥、Auth Key、服务器 IP、个人 Tailnet 后缀或内网 IP。
+ *
  *【兼容范围】
  *
- * Clash for macOS（Hako 客户端）：macOS
- * Clash Verge Rev：Windows / macOS
- * ProjectClash：macOS
- * FlClash：Android / macOS
+ * 适用于支持 Mihomo / Concord 配置结构、JavaScript 扩展脚本接口与 HTTP rule-provider 的客户端
+ * （如 FlClash、Clash Verge Rev、Clash for macOS、ProjectClash / iOS Mihomo 客户端等）。
+ * 启用 "builtin" 模式时需客户端内核编译带 with_gvisor 且未加 no_tailscale。
  *
  * 只处理当前订阅 config.proxies 中的静态节点。
  * 不会把不同机场的节点合并成一个订阅。
@@ -101,6 +107,30 @@ function main(config) {
   const RULE_PROVIDER_BASE_URL =
     "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite";
   const RULE_PROVIDER_INTERVAL = 86400;
+
+  // Tailscale 接管模式（仅保留单份核心脚本，按模式控制 Tailscale 逻辑）：
+  // - "none"（默认）：纯净分流版，不处理 Tailscale（适用于公开分享、FlClash 0.9.6+ 原生 Tailscale 开关）。
+  // - "direct"：放行外置官方 Tailscale 客户端（生成 DIRECT 规则、route-exclude-address 与 fake-ip-filter）。
+  // - "builtin"：注入 Mihomo 内置 type: tailscale 出站、ts://Tailscale、TAILSCALE_HOSTS 与前置规则（iOS 等例外设备）。
+  const TAILSCALE_MODE = "none";
+  const tailscaleMode = typeof TAILSCALE_MODE === "string" ? TAILSCALE_MODE.trim().toLowerCase() : "none";
+  if (tailscaleMode !== "none" && tailscaleMode !== "direct" && tailscaleMode !== "builtin") {
+    throw new Error(`Unsupported TAILSCALE_MODE: ${TAILSCALE_MODE}`);
+  }
+  // 内置 Tailscale 出站参数（仅 TAILSCALE_MODE === "builtin" 时生效）：
+  // - TAILSCALE_AUTH_KEY 默认留空；仅非空时写入 auth-key（可由日志链接授权，或临时填入一次性 key 上线后再清空）。
+  // - 公开仓库切勿写入真实密钥。
+  const TAILSCALE_PROXY_NAME = "Tailscale";
+  const TAILSCALE_HOSTNAME = "phone-clash";
+  const TAILSCALE_AUTH_KEY = "";
+  // 部分客户端若不支持 dns.nameserver-policy 中的 ts://Tailscale，可改为 false，
+  // 仅保留 IP-CIDR 规则通过 Tailscale 内网 IP（如 http://100.x.x.x:<端口>）直连。
+  const TAILSCALE_USE_MAGIC_DNS = true;
+  // 可选静态 Tailscale Hosts 映射（公开模板保持为空对象；可通过 proxynexus-serve 从本地 secrets.json 注入）。
+  // 实测 Android FlClash 可仅靠置顶的 "+.ts.net": "ts://Tailscale" 解析，但 iOS Clash-Client
+  // 即使将 "+.ts.net" 置顶后去掉 hosts 仍会解析失败；启用本项会自动设置 dns.enable = true、
+  // dns["use-hosts"] = true 并合并写入顶层 hosts，确保 iOS 也能直接解析私有 *.ts.net 域名。
+  const TAILSCALE_HOSTS = {};
 
   // GCP Shadowsocks-2022 中转节点（默认留空模板；填入服务器 IP 与密码后自动启用）。
   // 公开仓库切勿写入真实服务器 IP 或密钥。
@@ -269,7 +299,7 @@ function main(config) {
 
   // 4.1 读取全部正常静态节点，并统一“♻️ 自动选择”的候选节点筛选规则
   //
-  // allNames 保留所有非信息类静态节点（仅排除机场信息、官网入口、GCP-Relay 与 GCP-Direct）。
+  // allNames 保留所有非信息类静态节点（仅排除机场信息、官网入口、内置 Tailscale、GCP-Relay 与 GCP-Direct）。
   // isNormalAutoCandidateName / normalAutoNames 统一用于：
   // - 缺少“♻️ 自动选择”的订阅（如云）新建普通自动组
   // - 已自带“♻️ 自动选择”的订阅（如 PAOLUZ）过滤其静态候选节点
@@ -292,7 +322,13 @@ function main(config) {
   // 日本 A01 移动优化 → 保留
   // 台湾 C09 电信优化 → 保留
 
+  const isTailscaleNodeType = (type) => type === "tailscale" || type === "mesh.tailscale";
   const rawNodes = Array.isArray(config.proxies) ? config.proxies : [];
+  const tailscaleNodeNames = new Set(
+    rawNodes
+      .filter((node) => node && isTailscaleNodeType(node.type) && typeof node.name === "string")
+      .map((node) => node.name)
+  );
 
   const allNames = [
     ...new Set(
@@ -301,6 +337,8 @@ function main(config) {
           (node) =>
             node &&
             typeof node.name === "string" &&
+            !isTailscaleNodeType(node.type) &&
+            (tailscaleMode !== "builtin" || node.name !== TAILSCALE_PROXY_NAME) &&
             node.name !== GCP_PROXY_NAME &&
             node.name !== GCP_DIRECT_PROXY_NAME &&
             !INFO.test(node.name)
@@ -312,6 +350,8 @@ function main(config) {
   function isNormalAutoCandidateName(name) {
     return (
       typeof name === "string" &&
+      (tailscaleMode !== "builtin" || name !== TAILSCALE_PROXY_NAME) &&
+      !tailscaleNodeNames.has(name) &&
       name !== GCP_PROXY_NAME &&
       name !== GCP_DIRECT_PROXY_NAME &&
       !INFO.test(name) &&
@@ -1214,45 +1254,186 @@ function main(config) {
   };
 
   // ==========================================================
-  // 8.1 Tailscale：强制直连（兼顾 TUN 模式）
+  // 8.1 Tailscale：按 TAILSCALE_MODE 分模式处理
   // ==========================================================
   //
-  // 避免开启代理客户端 TUN 模式时劫持 Tailscale 隧道流量、
-  // MagicDNS 或后台打洞包。
+  // - "none"（默认）：跳过全部 Tailscale 注入与排除，仅保留服务分流（适用于分享与 FlClash 0.9.6+ 原生开关）。
+  // - "direct"：生成官方 Tailscale App 直连规则并追加 tun.route-exclude-address / fake-ip-filter。
+  // - "builtin"：追加 Mihomo 内置 type: tailscale 节点，并配置 MagicDNS（ts://Tailscale）、Hosts 与前置规则。
 
-  const tailscaleDirectRules = [
-    "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
-    "IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve",
-    "DOMAIN-SUFFIX,ts.net,DIRECT",
-    "PROCESS-NAME,io.tailscale.ipn.macsys.network-extension,DIRECT",
-    "PROCESS-NAME,IPNExtension,DIRECT",
-    "PROCESS-NAME,Tailscale,DIRECT",
-    "PROCESS-NAME,tailscaled,DIRECT"
-  ];
+  let tailscaleRules = [];
 
-  const tailscaleExcludeCidrs = ["100.64.0.0/10", "fd7a:115c:a1e0::/48"];
-
-  if (config.tun && typeof config.tun === "object" && !Array.isArray(config.tun)) {
-    const existingExcludes = Array.isArray(config.tun["route-exclude-address"])
-      ? config.tun["route-exclude-address"]
-      : [];
-
-    config.tun["route-exclude-address"] = [
-      ...new Set([...existingExcludes, ...tailscaleExcludeCidrs])
+  if (tailscaleMode === "direct") {
+    tailscaleRules = [
+      "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
+      "IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve",
+      "DOMAIN-SUFFIX,ts.net,DIRECT",
+      "PROCESS-NAME,io.tailscale.ipn.macsys.network-extension,DIRECT",
+      "PROCESS-NAME,IPNExtension,DIRECT",
+      "PROCESS-NAME,Tailscale,DIRECT",
+      "PROCESS-NAME,tailscaled,DIRECT"
     ];
-  }
 
-  if (
-    config.dns &&
-    typeof config.dns === "object" &&
-    !Array.isArray(config.dns) &&
-    (!config.dns["fake-ip-filter-mode"] || config.dns["fake-ip-filter-mode"] === "blacklist")
-  ) {
-    const existingFakeIpFilters = Array.isArray(config.dns["fake-ip-filter"])
-      ? config.dns["fake-ip-filter"]
-      : [];
+    const tailscaleExcludeCidrs = ["100.64.0.0/10", "fd7a:115c:a1e0::/48"];
 
-    config.dns["fake-ip-filter"] = [...new Set([...existingFakeIpFilters, "+.ts.net"])];
+    if (config.tun && typeof config.tun === "object" && !Array.isArray(config.tun)) {
+      const existingExcludes = Array.isArray(config.tun["route-exclude-address"])
+        ? config.tun["route-exclude-address"]
+        : [];
+
+      config.tun["route-exclude-address"] = [
+        ...new Set([...existingExcludes, ...tailscaleExcludeCidrs])
+      ];
+    }
+
+    if (
+      config.dns &&
+      typeof config.dns === "object" &&
+      !Array.isArray(config.dns) &&
+      (!config.dns["fake-ip-filter-mode"] || config.dns["fake-ip-filter-mode"] === "blacklist")
+    ) {
+      const existingFakeIpFilters = Array.isArray(config.dns["fake-ip-filter"])
+        ? config.dns["fake-ip-filter"]
+        : [];
+
+      config.dns["fake-ip-filter"] = [...new Set([...existingFakeIpFilters, "+.ts.net"])];
+    }
+  } else if (tailscaleMode === "builtin") {
+    const tailscaleExcludeSet = new Set(["100.64.0.0/10", "fd7a:115c:a1e0::/48"]);
+    const tailscaleAuthKey =
+      typeof TAILSCALE_AUTH_KEY === "string" ? TAILSCALE_AUTH_KEY.trim() : "";
+    const existingProxies = Array.isArray(config.proxies) ? config.proxies : [];
+    const hasTailscaleProxy = existingProxies.some(
+      (node) => node && node.name === TAILSCALE_PROXY_NAME
+    );
+
+    if (!hasTailscaleProxy) {
+      const tailscaleProxy = {
+        name: TAILSCALE_PROXY_NAME,
+        type: "tailscale",
+        hostname: TAILSCALE_HOSTNAME,
+        ephemeral: false,
+        udp: true
+      };
+      if (tailscaleAuthKey !== "") {
+        tailscaleProxy["auth-key"] = tailscaleAuthKey;
+      }
+
+      config.proxies = [...existingProxies, tailscaleProxy];
+    } else {
+      config.proxies = existingProxies;
+    }
+
+    if (TAILSCALE_USE_MAGIC_DNS) {
+      if (!config.dns || typeof config.dns !== "object" || Array.isArray(config.dns)) {
+        config.dns = {};
+      }
+      config.dns.enable = true;
+
+      const existingPolicy =
+        config.dns["nameserver-policy"] &&
+        typeof config.dns["nameserver-policy"] === "object" &&
+        !Array.isArray(config.dns["nameserver-policy"])
+          ? config.dns["nameserver-policy"]
+          : {};
+
+      // 必须将 "+.ts.net" 放在原 nameserver-policy 之前：
+      // 机场常带有 geosite:...,private -> [119.29.29.29, 223.5.5.5, system]，而上游 geosite:private
+      // 包含 ts.net，若排在前面会抢先拦截 *.ts.net 发往公网/系统 DNS，导致 ts://Tailscale 无法命中。
+      const nextPolicy = {
+        "+.ts.net": "ts://" + TAILSCALE_PROXY_NAME
+      };
+      Object.entries(existingPolicy).forEach(([key, value]) => {
+        if (key !== "+.ts.net") {
+          nextPolicy[key] = value;
+        }
+      });
+      config.dns["nameserver-policy"] = nextPolicy;
+    }
+
+    const normalizedTailscaleHosts = {};
+    if (TAILSCALE_HOSTS && typeof TAILSCALE_HOSTS === "object" && !Array.isArray(TAILSCALE_HOSTS)) {
+      Object.entries(TAILSCALE_HOSTS).forEach(([domain, target]) => {
+        const cleanDomain = typeof domain === "string" ? domain.trim() : "";
+        if (!cleanDomain) {
+          return;
+        }
+        if (typeof target === "string") {
+          const cleanTarget = target.trim();
+          if (cleanTarget) {
+            normalizedTailscaleHosts[cleanDomain] = cleanTarget;
+          }
+          return;
+        }
+        if (Array.isArray(target)) {
+          const cleanList = target
+            .filter((item) => typeof item === "string")
+            .map((item) => item.trim())
+            .filter(Boolean);
+          if (cleanList.length === 1) {
+            normalizedTailscaleHosts[cleanDomain] = cleanList[0];
+          } else if (cleanList.length > 1) {
+            normalizedTailscaleHosts[cleanDomain] = cleanList;
+          }
+        }
+      });
+    }
+
+    if (Object.keys(normalizedTailscaleHosts).length > 0) {
+      if (!config.dns || typeof config.dns !== "object" || Array.isArray(config.dns)) {
+        config.dns = {};
+      }
+      config.dns.enable = true;
+      config.dns["use-hosts"] = true;
+
+      const existingHosts =
+        config.hosts && typeof config.hosts === "object" && !Array.isArray(config.hosts)
+          ? config.hosts
+          : {};
+
+      config.hosts = {
+        ...existingHosts,
+        ...normalizedTailscaleHosts
+      };
+    }
+
+    // 避免 controlplane.tailscale.com / DERP 等控制面域名在 fake-ip 模式下被解析为 198.18.x.x 假 IP，
+    // 导致 tsnet LookupHook -> SystemDialer 拨号假 IP 超时。
+    if (
+      config.dns &&
+      typeof config.dns === "object" &&
+      !Array.isArray(config.dns) &&
+      (!config.dns["fake-ip-filter-mode"] || config.dns["fake-ip-filter-mode"] === "blacklist")
+    ) {
+      const existingFakeIpFilters = Array.isArray(config.dns["fake-ip-filter"])
+        ? config.dns["fake-ip-filter"]
+        : [];
+      const tailscaleFakeIpFilters = ["+.tailscale.com", "+.tailscale.io"];
+      if (TAILSCALE_USE_MAGIC_DNS) {
+        tailscaleFakeIpFilters.push("+.ts.net");
+      }
+
+      config.dns["fake-ip-filter"] = [
+        ...new Set([...existingFakeIpFilters, ...tailscaleFakeIpFilters])
+      ];
+    }
+
+    if (
+      config.tun &&
+      typeof config.tun === "object" &&
+      !Array.isArray(config.tun) &&
+      Array.isArray(config.tun["route-exclude-address"])
+    ) {
+      config.tun["route-exclude-address"] = config.tun["route-exclude-address"].filter(
+        (cidr) => !tailscaleExcludeSet.has(cidr)
+      );
+    }
+
+    tailscaleRules = [
+      "DOMAIN-SUFFIX,ts.net," + TAILSCALE_PROXY_NAME,
+      "IP-CIDR,100.64.0.0/10," + TAILSCALE_PROXY_NAME + ",no-resolve",
+      "IP-CIDR6,fd7a:115c:a1e0::/48," + TAILSCALE_PROXY_NAME + ",no-resolve"
+    ];
   }
 
   // ==========================================================
@@ -1295,17 +1476,20 @@ function main(config) {
   //
   // 优先级：
   //
-  // ① Tailscale 直连规则
+  // ① Tailscale 规则（仅 TAILSCALE_MODE 为 "direct" 或 "builtin" 时前置；"none" 模式不插入）
   // ② APNs / YouTube / ChatGPT / Google（含 Gemini 与 Antigravity） / Claude / X（含 Grok） / Meta（含 Muse） / GitHub / Brokers（富途、老虎与嘉信理财）
   // ③ 机场原有规则
   //
   // Mihomo 从上到下依次匹配规则。
-  // Tailscale 流量优先 DIRECT。
 
   const originalRules = Array.isArray(config.rules) ? config.rules : [];
+  const tailscaleRuleKeys = new Set(tailscaleRules.map((rule) => rule.replace(/\s+/g, "")));
+  const dedupedOriginalRules = originalRules.filter(
+    (rule) => typeof rule !== "string" || !tailscaleRuleKeys.has(rule.replace(/\s+/g, ""))
+  );
 
   config.rules = [
-    ...new Set([...tailscaleDirectRules, ...serviceRules, ...originalRules])
+    ...new Set([...tailscaleRules, ...serviceRules, ...dedupedOriginalRules])
   ];
 
   // ==========================================================
