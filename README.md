@@ -6,6 +6,17 @@ ProxyNexus 集中维护 Clash / Mihomo 客户端使用的通用扩展脚本：
 
 脚本面向支持 Mihomo 配置结构、JavaScript 覆写接口和 HTTP rule-provider 的客户端。客户端及内核版本可能影响具体支持情况；导入后应在客户端检查生成的配置与规则提供者状态。
 
+## 快速使用与各端链接
+
+| 使用场景 | `TAILSCALE_MODE` | 订阅 / 更新链接 | 说明 |
+| --- | --- | --- | --- |
+| **公开分享给朋友（全平台通用）** | `"none"`（默认） | `https://raw.githubusercontent.com/Chase07/ProxyNexus/main/proxynexus.js` | 不含个人凭据，不注入 Tailscale 节点/DNS/规则，也不排斥 FlClash 原生 TUN。若朋友电脑同时装有官方 Tailscale 客户端且开启 TUN，可将其顶部 `TAILSCALE_MODE` 改为 `"direct"`。 |
+| **小米 17 Pro（FlClash 0.9.6+ 原生开关）** | `"none"` | `http://<MacMini_Tailscale_IP>:18080/s/<AUTH_TOKEN>/proxynexus.js` | 通过 `proxynexus-serve` 合并 GCP 出口节点；Tailscale 直接开启 FlClash UI 原生开关。 |
+| **Mac / Windows 电脑（官方 Tailscale 客户端）** | `"direct"` | `http://<MacMini_Tailscale_IP>:18080/s/<AUTH_TOKEN>/proxynexus_direct.js` | 合并 GCP 出口节点，并添加官方 Tailscale `DIRECT` 与 `tun.route-exclude-address` 放行规则。 |
+| **iPhone（Mihomo 内置 Tailscale）** | `"ts"` | `http://<MacMini_Tailscale_IP>:18080/s/<AUTH_TOKEN>/proxynexus_ts.js` | 合并 GCP 出口节点，并注入内置 `type: tailscale` 节点、`ts://Tailscale` 与 `TAILSCALE_HOSTS`。 |
+
+> 向后兼容：`proxynexus-serve` 仍临时保留旧路径别名 `override_mobile_native.js`（`"none"`）、`override_desktop.js`（`"direct"`）与 `override_mobile.js`（`"ts"`）。
+
 ## 处理流程
 
 脚本按顺序完成以下工作：
