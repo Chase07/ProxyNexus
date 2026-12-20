@@ -11,6 +11,9 @@
 - 默认使用中文沟通和编写说明；技术名词、命令、文件路径及代码标识保持原文。
 - 修改前阅读本文件、README 中相关说明及对应脚本代码；同时遵守目标目录内更具体的规则。
 - 只修改完成用户目标所需内容，遵循现有脚本结构，不做无关重构。
+- 保持 `proxynexus.js` 为仓库唯一核心脚本（默认 `TAILSCALE_MODE = "none"` 且不含私有凭据，可直接用于公开分享），不再按设备拆分成多份重复脚本；`TAILSCALE_MODE` 取值（`"none"` / `"direct"` / `"ts"`）、`proxynexus-serve` 路由后缀（`proxynexus.js` / `proxynexus_direct.js` / `proxynexus_ts.js`）与文档命名保持 1:1 对齐，避免内外两套叫法。
+- 维护三类 Tailscale 模式边界：FlClash 0.9.6+ 原生开关走 `"none"`（不得添加 `route-exclude-address` / `DIRECT` 或注入 `type: tailscale` / `ts://`）；桌面端配合官方 Tailscale App（支撑 `proxynexus-serve`、`tailscale serve` 与 `t3 pair --tailscale`）走 `"direct"`；仅不支持原生开关的客户端（如 iPhone Mihomo 客户端）走 `"ts"`。
+- 新增、重命名或删除 `proxynexus.js` 顶层可注入的 `const <KEY> = ...;` 常量或调整模式值时，保持单行声明格式，并同步检查更新 Mac Mini 本机 `~/Services/proxynexus-serve/server.js` 与 [`docs/proxynexus-serve.md`](docs/proxynexus-serve.md)。
 - 新增或调整服务时，保持 `serviceDefinitions` 中的组名、测速地址、候选节点、静态兜底规则和 `ruleSets` 一致，并检查生成规则相对原配置的顺序。
 - 节点筛选依赖 `config.proxies` 中的节点名称；不要把名称标签判断描述为真实出口地区、IP 协议或机场计费信息验证。脚本不展开 `proxy-providers`。
 - 远程规则集使用 README 记载的上游来源。新增文件名或改变基础 URL 前，确认上游文件存在及影响范围；不要把上游分类称为服务厂商官方清单。
@@ -27,6 +30,7 @@
 ## 验证与交付
 
 - 修改 JavaScript 后运行 `node --check proxynexus.js` 检查语法。
+- 若同步修改了 `~/Services/proxynexus-serve/server.js`，需执行 `node --check ~/Services/proxynexus-serve/server.js`，使用临时合成 `secrets.json` 验证各路由渲染与返回状态（严禁读取真实 `secrets.json`），并通过 `launchctl kickstart -k "gui/$(id -u)/com.proxynexus.serve"` 重启本地服务确认存活。
 - 行为验证应使用不含真实凭据的合成配置检查生成的组、候选节点、规则顺序和 rule-provider；部署后还需在目标客户端检查 provider 状态、实际命中规则及连接出口。
 - 不声称语法检查等同于客户端或网络行为验证；未执行的验证应明确说明。
 - 交付前检查本次精确 diff 和 `git status`，列出改动文件及未验证边界。
