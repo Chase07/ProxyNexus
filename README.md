@@ -14,6 +14,7 @@ ProxyNexus 集中维护 Clash / Mihomo 客户端使用的通用扩展脚本：
 | **小米 17 Pro（FlClash 0.9.6+ 原生开关）** | `"none"` | `http://<MacMini_Tailscale_IP>:18080/s/<AUTH_TOKEN>/proxynexus.js` | 通过 `proxynexus-serve` 合并 GCP 出口节点；Tailscale 直接开启 FlClash UI 原生开关。 |
 | **Mac / Windows 电脑（官方 Tailscale 客户端）** | `"direct"` | `http://<MacMini_Tailscale_IP>:18080/s/<AUTH_TOKEN>/proxynexus_direct.js` | 合并 GCP 出口节点，并添加官方 Tailscale `DIRECT` 与 `tun.route-exclude-address` 放行规则。 |
 | **iPhone（Mihomo 内置 Tailscale）** | `"ts"` | `http://<MacMini_Tailscale_IP>:18080/s/<AUTH_TOKEN>/proxynexus_ts.js` | 合并 GCP 出口节点，并注入内置 `type: tailscale` 节点、`ts://Tailscale` 与 `TAILSCALE_HOSTS`。 |
+| **OpenWrt / OpenClash（如 F50，无 Tailscale）** | `"none"` | `https://<公网HTTPS入口>/sub/<SUB_AUTH_TOKEN>/f50.yaml` | OpenClash 订阅列表不支持直接消费 JS URL；由 `proxynexus-serve` 拉取上游 YAML、执行 [`proxynexus.js`](proxynexus.js)（`none` 模式 + 服务端 GCP 节点）并返回可刷新的 Clash YAML。详见 [proxynexus-serve 说明](docs/proxynexus-serve.md#六openwrt--openclashf50--mu300公网-https-接入方案)。 |
 
 > 向后兼容：`proxynexus-serve` 仍临时保留旧路径别名 `override_mobile_native.js`（`"none"`）、`override_desktop.js`（`"direct"`）与 `override_mobile.js`（`"ts"`）。
 

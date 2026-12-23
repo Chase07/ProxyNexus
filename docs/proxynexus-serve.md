@@ -29,21 +29,28 @@ ProxyNexus 公开仓库中的 [`proxynexus.js`](../proxynexus.js) 始终保持�
 2. **模板同步**：鉴权通过后，服务会先执行 `git -C <repoDir> pull --ff-only origin main`（默认 `5000ms` 超时、`10000ms` 冷却时间）；若拉取失败（例如离线或工作区与远端有分歧），会记录告警并**回退读取本地仓库副本**。
 3. **白名单变量注入**：仅允许 `SCRIPT_ALLOWED_KEYS` 中声明的键名覆盖模板顶部的 `const <KEY> = ...;` 声明（逐行精确匹配 1 次，缺失或重复匹配会报错返回 `500`）。
 4. **语法校验与响应**：注入后使用 `vm.Script` 做语法校验，通过后以 `Cache-Control: no-store` 返回最终脚本。
+5. **OpenClash YAML 订阅聚合路由（`/sub/<SUB_AUTH_TOKEN>/<profile>.yaml`）**：
+   - OpenClash 订阅列表仅接受 Clash / Mihomo YAML，无法直接消费 JS 扩展脚本 URL；因此新增 `/sub/<SUB_AUTH_TOKEN>/<profile>.yaml`（可选 `?refresh=1` 强制跳过缓存刷新上游）。
+   - 使用独立于 `AUTH_TOKEN` 的 `SUB_AUTH_TOKEN`（未配置时默认 fail-closed 返回 `503`，不匹配返回 `404`），并内置每 IP 限流（默认每分钟 30 次，超限返回 `429`）。
+   - 拉取 `secrets.json` 中 `SUBSCRIPTIONS.<profile>` 配置的上游 Clash YAML（默认超时 `15s`、上限 `10MB`），使用 macOS 自带 `/usr/bin/ruby`（`YAML.safe_load` / `YAML.dump`）解析与序列化，在隔离 `vm` 上下文中执行单一核心脚本 [`proxynexus.js`](../proxynexus.js)（默认 `TAILSCALE_MODE = "none"`，注入服务端既有 `GCP_*` 凭据）。
+   - 上游缓存默认 `60s`（`cacheTtlSeconds` 可配置，支持 `?refresh=1` 立即穿透）；若上游临时失败且存在匹配 URL 的已缓存配置，会回退使用上次有效上游配置并返回 `X-ProxyNexus-Upstream-Cache: stale`；无缓存或非 Clash YAML（如 base64）则返回脱敏的 `502 Bad Gateway`。
+   - 响应返回 `Content-Type: application/yaml; charset=utf-8`、`Cache-Control: no-store`、`profile-update-interval` 并透传安全的 `subscription-userinfo` 响应头；日志仅记录 `/sub/<redacted>/<profile>.yaml`、状态码、缓存状态与耗时，不记录 token、上游 URL 或节点凭据。
 
 ---
 
 ## 三、当前已支持的 `secrets.json` 字段
 
-截至 `2026-12-15`，`~/Services/proxynexus-serve/server.js` 允许注入以下字段：
+截至 `2026-12-23`，`~/Services/proxynexus-serve/server.js` 允许注入以下字段：
 
 | 适用路由 | 允许注入的键名 | 说明 |
 | --- | --- | --- |
-| 全部路由 | `GCP_SS_SERVER`、`GCP_SS_PASSWORD` | **必填**（为空或占位符时服务返回 `503`） |
+| 全部 `/s/` 与 `/sub/` 路由 | `GCP_SS_SERVER`、`GCP_SS_PASSWORD` | **必填**（为空或占位符时服务返回 `503`） |
 | 全部路由 | `GCP_SS_PORT`、`GCP_SS_CIPHER`、`GCP_DIALER_PROXY` | 可选，用于覆盖默认端口 `443`、加密方式或自定义前置组 |
 | 全部路由 | `GCP_REALITY_UUID`、`GCP_REALITY_PUBLIC_KEY`、`GCP_REALITY_SHORT_ID` | 可选（用于开启 `GCP-Direct`；三者需同时填写，任一为占位符或仅填部分时服务返回 `503`） |
 | 全部路由 | `GCP_REALITY_SERVER`、`GCP_REALITY_PORT`、`GCP_REALITY_SERVERNAME`、`GCP_REALITY_FLOW`、`GCP_REALITY_FINGERPRINT` | 可选；`GCP_REALITY_SERVER` 留空或省略时模板自动复用 `GCP_SS_SERVER`，其余默认分别为 `8443`、`dl.google.com`、`xtls-rprx-vision`、`chrome` |
-| 全部路由（由路由自动决定） | `TAILSCALE_MODE` | 由访问路径自动注入：`proxynexus.js` 为 `"none"`、`proxynexus_direct.js` 为 `"direct"`、`proxynexus_ts.js` 为 `"ts"` |
+| 全部路由（由路由或 profile 决定） | `TAILSCALE_MODE` | `/s/` 由访问路径自动注入：`/s/.../proxynexus.js` 为 `"none"`、`proxynexus_direct.js` 为 `"direct"`、`proxynexus_ts.js` 为 `"ts"`；`/sub/` 默认 `"none"` |
 | 内置节点路由（`proxynexus_ts.js` / 兼容别名 `override_mobile.js`） | `TAILSCALE_HOSTNAME`、`TAILSCALE_AUTH_KEY`、`TAILSCALE_USE_MAGIC_DNS`、`TAILSCALE_HOSTS` | 可选，控制内置 `type: tailscale` 出站参数与静态 `hosts` 映射（iOS `Clash-Client` 需配合 `TAILSCALE_HOSTS` 将 `*.ts.net` 直接映射至对应 Tailnet IP） |
+| 仅 `/sub/` YAML 订阅路由 | `SUB_AUTH_TOKEN`、`SUBSCRIPTIONS` | **启用 `/sub/` 时必填**；`SUB_AUTH_TOKEN` 独立于 `AUTH_TOKEN`（≥16 位），`SUBSCRIPTIONS` 为 `{ "<profile>": { "url": "https://...", "tailscaleMode": "none", "cacheTtlSeconds": 60, "updateIntervalHours": 24, "userAgent": "..." } }`（也可简写为 `"<profile>": "https://..."`） |
 
 ---
 
@@ -69,3 +76,21 @@ ProxyNexus 公开仓库中的 [`proxynexus.js`](../proxynexus.js) 始终保持�
 3. **本地配置与客户端刷新要点**：
    - 在本机 `~/.config/proxynexus/secrets.json` 补充形如 `"TAILSCALE_HOSTS": { "<设备名>.<你的tailnet>.ts.net": "<100.x.x.x>" }` 的映射即可（`server.js` 会校验非空与非占位符）。
    - 客户端更新配置后，确认 `dns.use-hosts` 保持开启，重连一次 VPN 并执行一次「清空 DNS 缓存」使映射立即生效。
+
+---
+
+## 六、OpenWrt / OpenClash（F50 / MU300）公网 HTTPS 接入方案
+
+由于 F50 不加入 Tailnet 且不安装 Tailscale，`/sub/<SUB_AUTH_TOKEN>/f50.yaml` 需要通过互联网可达的 HTTPS 入口提供（切勿直接裸露 HTTP 端口或把 token 写入公开仓库）：
+
+1. **方案 A（推荐｜最小改动）：Tailscale Funnel 仅暴露 `/sub` 子路径**
+   - 在 Mac Mini 完成 `~/.config/proxynexus/secrets.json` 配置（补齐 `SUB_AUTH_TOKEN` 与 `SUBSCRIPTIONS.f50`）并在 Tailscale 管理后台启用 Funnel 权限后，执行：
+     ```bash
+     tailscale funnel --bg --https=8443 --set-path=/sub http://127.0.0.1:18080/sub
+     ```
+   - 仅将 `https://<你的tailnet主机名>:8443/sub` 暴露至公网，现有的 `/s/<AUTH_TOKEN>/...` JS 路由与 `3773` / `8765` 端口仍保持 `tailnet only`。
+   - OpenClash 订阅 URL 填：`https://<你的tailnet主机名>:8443/sub/<SUB_AUTH_TOKEN>/f50.yaml`（需立即绕过缓存时可加 `?refresh=1`）。
+2. **方案 B：Cloudflare Tunnel（`cloudflared`）**
+   - 当前 Mac Mini 未安装 `cloudflared`；若已有自有域名与 Cloudflare 账号，可安装后仅将 `https://sub.<你的域名>/sub` 指向 `http://127.0.0.1:18080/sub`。
+3. **方案 C：独立云主机 / VPS 部署**
+   - 若不希望依赖家中 Mac Mini 常开，可将 `proxynexus.js` 与 YAML 聚合服务部署至公网 VPS（前置 Caddy/Nginx 提供 HTTPS）。
