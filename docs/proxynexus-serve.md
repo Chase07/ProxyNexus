@@ -94,3 +94,40 @@ ProxyNexus 公开仓库中的 [`proxynexus.js`](../proxynexus.js) 始终保持�
    - 当前 Mac Mini 未安装 `cloudflared`；若已有自有域名与 Cloudflare 账号，可安装后仅将 `https://sub.<你的域名>/sub` 指向 `http://127.0.0.1:18080/sub`。
 3. **方案 C：独立云主机 / VPS 部署**
    - 若不希望依赖家中 Mac Mini 常开，可将 `proxynexus.js` 与 YAML 聚合服务部署至公网 VPS（前置 Caddy/Nginx 提供 HTTPS）。
+
+---
+
+## 七、F50 / MU300（OpenWrt + OpenClash）实机接入与排障记录（2026-12-23）
+
+本节记录普通中兴 F50 / MU300（OpenWrt `25.12.6` + OpenClash / Mihomo，不安装 Tailscale）接入 `/sub/<SUB_AUTH_TOKEN>/f50.yaml` 的完整实测结论，便于后续复盘与排查：
+
+### 1. 静态覆写方案回退
+- 早期临时部署在 F50 本地的 `openclash_custom_overwrite.sh`（QuickJS + Ruby + 空 GCP JSON）已从备份恢复并清理（原备份目录保留在 `/root/mu300-proxynexus-backup-20261223/`），并卸载了本轮安装的 QuickJS 与相关 Ruby 依赖包。
+- 回退原因：该本地钩子以空 GCP JSON 二次运行 `proxynexus.js` 时会过滤掉服务端已生成的 `GCP_Exit` / `Google_GCP` / `ChatGPT_GCP` / `Claude_GCP` / `Muse_GCP` / `GCP_Relay` 策略组。
+
+### 2. Tailscale Funnel 与蜂窝直连 TLS EOF 排查
+- Mac Mini 已启用 `tailscale funnel --bg --https=8443 --set-path=/sub http://127.0.0.1:18080/sub`；仅 `:8443/sub` 为 `Funnel on`，`443`、`8765` 与 `/s/` 路由保持 `tailnet only`。
+- **现象与定位**：
+  - Mac 侧 `--noproxy '*'` 访问 Funnel 全部 4 个公网 IPv4 与 IPv6 的 `:8443` 均完成 TLS 1.2/1.3 握手（Let's Encrypt ECDSA P-256 证书，返回 `HTTP 404`）。
+  - F50 广电蜂窝直连 4 个公网 IPv4（`curl --resolve <FQDN>:8443:<IP>`）均在发出 TLS `ClientHello` 后报 `ssl_handshake returned: (-0x7280) SSL - The connection indicated an EOF`（`curl 35`），IPv6 在 `1 ms` 内直接连接失败（`curl 7`）；`curl -k` 与 `--tlsv1.2 --http1.1` 同样复现，普通公网 HTTPS 控制站点正常。
+  - 判断为蜂窝直连链路对 `*.ts.net` / Funnel `8443` 的干预，而非单个边缘 IP、证书或密码套件故障。
+
+### 3. 最终落地路径（0 元免域名：引导上传 + 透明代理自更新）
+由于暂不购置域名启用 Cloudflare Tunnel，采用 **「一次性手动上传引导 + Funnel 经 OpenClash 透明代理自更新」**：
+1. 在 Mac Mini 本机导出首份 `云-Mini.yaml`（`184,681` 字节 / `180.4 KB`，含 `31` 个代理组、`19` 个 `rule-providers`，顶部为 `GCP_Exit` 等 GCP 组）并手动上传至 F50 OpenClash，重启后 Mihomo `-t` 校验通过、进程 `-f` 切换为 `云-Mini.yaml`（传完后已删除 Mac `~/Downloads/云-Mini.yaml`）。
+2. 在 OpenClash 开启 `router_self_proxy=1`、`enable_redirect_dns=1` 的情况下（源 YAML 无显式 `ts.net` / `private` 的 `DIRECT` 规则，UCI `common_ports` 不含 `8443`），从 F50 不带 `-x` 请求 Funnel 根路径返回 `http=404 err=`（`exit 0`），验证透明转发可绕开 `curl 35 EOF`。
+3. OpenClash 本机 HTTP 端口 `7890` 无凭据请求返回 `407` + `Proxy-Authenticate`，系 UCI 运行态注入的入站认证（源 `云-Mini.yaml` 顶层无 `authentication`），不影响透明转发。
+4. 在「配置订阅」中添加 `云-Mini-Remote`（填写 Funnel 订阅 URL，关闭在线订阅转换）后实测更新成功，`subscription-userinfo` 流量与到期信息透传正常；手动上传的 `云-Mini.yaml` 保留作离线应急兜底。
+
+### 4. 踩坑备忘
+- **导出了 `0.0 KB` 文件**：`curl` 命令若未替换 `<SUB_AUTH_TOKEN>` 占位符，会保存 `14` 字节的 `404 Not Found` 文本。
+- **`curl 3` URL 格式错误**：OpenClash `address` 字段开头若多出双引号会导致 `curl 3`。
+- **上传后未见新代理组**：需重启/切换配置，确认 Mihomo 进程 `-f` 参数已从旧配置切换至新文件。
+- **插件日志慢 5 小时**：F50 系统时区校正为北京时间 `CST-8` 后，OpenClash Shell 日志与 Mihomo 内核日志时间一致。
+- **更新按钮反馈差异**：「配置订阅」页的「更新」会触发后台拉取但页面无明显提示；在「配置管理」页点击 `↻` 图标可直观刷新文件大小、更新时间与 `subscription-userinfo`。
+
+### 5. 令牌轮换与最终验收
+- `2026-12-23` 已在 Mac Mini 原地轮换 `SUB_AUTH_TOKEN`（保持 `secrets.json` 权限 `0600`，无需重启 `proxynexus-serve`）；验证新令牌返回 `status=200`、旧令牌立即返回 `status=404`（`auth_mismatch`）。
+- F50 `云-Mini-Remote` 换用新令牌后连续两次更新均成功（`proxynexus-serve.log` 记录北京时间 `14:02:15` `status=200 git=ok cache=miss ms=2241` 与 `14:02:22` `status=200 git=cooldown cache=hit ms=109`）。
+- 本次未重置机场上游订阅链接。
+- **未验证边界**：未通过 `logread` 确认 Funnel 透明请求具体命中哪个策略组名称；未部署 Cloudflare Tunnel / VPS 备选公网入口。
