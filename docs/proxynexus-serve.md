@@ -99,7 +99,7 @@ ProxyNexus 公开仓库中的 [`proxynexus.js`](../proxynexus.js) 始终保持�
 
 ## 七、F50 / MU300（OpenWrt + OpenClash）实机接入与排障记录（2026-12-23）
 
-本节记录普通中兴 F50 / MU300（OpenWrt `25.12.6` + OpenClash / Mihomo，不安装 Tailscale）接入 `/sub/<SUB_AUTH_TOKEN>/f50.yaml` 的完整实测结论，便于后续复盘与排查：
+本节记录普通中兴 F50 / MU300（OpenWrt `25.12.6` + OpenClash / Mihomo，不安装 Tailscale）接入 `/sub/<SUB_AUTH_TOKEN>/f50.yaml` 的完整实测结论，便于后续复盘与排查。两台 F50（双系统 OpenWrt 与原厂 Android + UFI-Tools + `box_for_root`）的完整对比与配置档案见 [`f50-devices-notes.md`](f50-devices-notes.md)：
 
 ### 1. 静态覆写方案回退
 - 早期临时部署在 F50 本地的 `openclash_custom_overwrite.sh`（QuickJS + Ruby + 空 GCP JSON）已从备份恢复并清理（原备份目录保留在 `/root/mu300-proxynexus-backup-20261223/`），并卸载了本轮安装的 QuickJS 与相关 Ruby 依赖包。
