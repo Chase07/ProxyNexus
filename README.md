@@ -127,6 +127,20 @@ https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/goog
 - 修改 `RULE_PROVIDER_BASE_URL` 会影响所有远程规则集；修改单项 `file` 只影响该项对应的远程文件。
 - 修改完成后，在目标客户端检查生成的 `rule-providers`、实际命中的规则及连接出口。
 
+## iPhone（`Clash-Client`）去开屏模块备忘
+
+2026-12-23 实测确认：iOS `Clash-Client`（ProjectClash）支持直接从 URL 导入 `.sgmodule` 与 `.srmodule` 模块（其余手机与电脑端均使用 FlClash）。
+
+- **当前选用（专注去开屏、不乱改 B 站等 App 界面选项）**：[`Walvez/surge-startup-ads`](https://github.com/Walvez/surge-startup-ads)（自动同步墨鱼 [`ddgksf2013/ddgksf2013`](https://github.com/ddgksf2013/ddgksf2013) 上游 `StartUpAds.conf`）
+  ```text
+  https://raw.githubusercontent.com/Walvez/surge-startup-ads/main/dist/StartUpAds_Selected.sgmodule
+  ```
+- **备选仓库（按需单 App 补充）**：
+  - [`fmz200/wool_scripts`](https://github.com/fmz200/wool_scripts)：实测 `Shadowrocket/module/blockAds.srmodule` 与 `Surge/module/blockAds.module` 均可导入 `Clash-Client`，但全量包去广告范围过宽（会改写部分 App 界面），故未启用全量包；仅在个别 App 需补充时从 `Shadowrocket/module/split/` 或 `Surge/module/split/` 按需单选。
+  - [`your98k/Rule-Hub`](https://github.com/your98k/Rule-Hub)：Stash 3.7+ 覆写合集（`.stoverride`，如非 Stash 客户端可能不兼容带参数语法）。
+- **已验证不可用**：`ddgksf2013/Modules` 经 GitHub API 核查返回 `404 Not Found`。
+- **使用提醒**：启用去开屏模块需在客户端开启并信任 MITM 根证书；导入后划掉目标 App 重开生效；若银行/政务等 App 异常，需在 MITM 中排除对应域名。
+
 ## 上游资料
 
 - [MetaCubeX meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat/tree/meta/geo/geosite)
